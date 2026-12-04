@@ -18,6 +18,9 @@ model User {
   systemPrompt String? @default("Você é um assistente especializado em organização de biblioteca de vídeos. Analise o conteúdo e sugira uma nomenclatura organizada, resumo e tópicos principais.")
   chatPrompt   String? @default("Você é um assistente virtual prestativo. Responda às dúvidas do usuário com base no contexto dos vídeos catalogados e em seu conhecimento geral de forma clara e objetiva.")
 
+  audioModel String @default("gemini-3.8-flash-lite-tts")
+  audioVoice String @default("Kore")
+
   catalogs     Catalog[]
   chatMessages ChatMessage[]
   chatSessions ChatSession[]

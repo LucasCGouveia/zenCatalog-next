@@ -1,66 +1,48 @@
 "use server";
 
-import { getServerSession } from "next-auth"; // <--- Mudou aqui (v4)
-import { authOptions } from "@/lib/auth";     // <--- Mudou aqui (Importando as opções)
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 
-// --- PASTAS ---
+async function requireUserId() {
+  const session = await getServerSession(authOptions);
+  if (!session?.user?.id) throw new Error("Não autorizado");
+  return session.user.id;
+}
 
 export async function getFolders() {
-  // Na v4, usamos getServerSession passando as opções
-  const session = await getServerSession(authOptions); 
-  
+  const session = await getServerSession(authOptions);
   if (!session?.user?.id) return [];
-
-  // O resto continua igual...
-  return await prisma.folder.findMany({
-    where: { userId: session.user.id },
-    include: { notes: true },
-    orderBy: { createdAt: 'desc' }
+  return prisma.folder.findMany({
+    where: { userId: session.user.id }, include: { notes: true }, orderBy: { createdAt: "desc" },
   });
 }
-
 export async function createFolder(name: string) {
-  const session = await getServerSession(authOptions); // <--- Mudou aqui
-  if (!session?.user?.id) throw new Error("Não autorizado");
-
-  await prisma.folder.create({
-    data: {
-      name,
-      userId: session.user.id
-    }
-  });
-
+  const userId = await requireUserId();
+  await prisma.folder.create({ data: { name, userId } });
   revalidatePath("/anotacoes");
 }
-
 export async function deleteFolder(id: string) {
-  await prisma.folder.delete({ where: { id } });
+  const userId = await requireUserId();
+  await prisma.folder.delete({ where: { id, userId } });
   revalidatePath("/anotacoes");
 }
-
-// --- NOTAS ---
-
 export async function createNote(folderId: string, title: string, content: string) {
-  // Notas não precisam de auth explícito aqui se a pasta já valida, 
-  // mas é bom garantir que a pasta pertence ao usuário se quiser ser estrito.
-  // Por simplicidade, vamos manter direto:
-  await prisma.note.create({
-    data: { title, content, folderId }
-  });
+  const userId = await requireUserId();
+  const folder = await prisma.folder.findFirst({ where: { id: folderId, userId }, select: { id: true } });
+  if (!folder) throw new Error("Pasta não encontrada");
+  const note = await prisma.note.create({ data: { title, content, folderId: folder.id } });
   revalidatePath("/anotacoes");
+  return note;
 }
-
 export async function updateNote(id: string, title: string, content: string) {
-  await prisma.note.update({
-    where: { id },
-    data: { title, content }
-  });
+  const userId = await requireUserId();
+  await prisma.note.update({ where: { id, folder: { userId } }, data: { title, content } });
   revalidatePath("/anotacoes");
 }
-
 export async function deleteNote(id: string) {
-  await prisma.note.delete({ where: { id } });
+  const userId = await requireUserId();
+  await prisma.note.delete({ where: { id, folder: { userId } } });
   revalidatePath("/anotacoes");
 }
