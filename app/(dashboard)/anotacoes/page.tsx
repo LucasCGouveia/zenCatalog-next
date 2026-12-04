@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useSearchParams } from "next/navigation";
-import NoteAudioPlayer from "@/src/anotacoes/components/NoteAudioPlayer";
+import NoteStudyView from "@/src/anotacoes/components/NoteStudyView";
 import { Sparkles, ClipboardPaste } from "lucide-react";
 
 // Tipos
@@ -342,12 +342,11 @@ export default function AnotacoesPage() {
                 {beforeMarkdown !== null && <button disabled={formatting} onClick={() => { setEditorContent(beforeMarkdown); setBeforeMarkdown(null); }} className="px-3 py-2 text-blue-700">Restaurar original</button>}
               </div>
             )}
-            {isPreview && selectedNote.id !== "new" && !dirty && editorContent.trim() &&
-              <NoteAudioPlayer key={selectedNote.id + ":" + selectedNote.content + ":" + selectedNote.title} noteId={selectedNote.id} />}
             {isPreview && dirty && <p className="px-4 py-2 text-sm text-slate-500">Salve as alterações para ouvir esta versão.</p>}
 
             {/* ÁREA DE CONTEÚDO */}
             {isPreview ? (
+              <NoteStudyView key={JSON.stringify([selectedNote.id, editorTitle, editorContent])} note={selectedNote} enabled={selectedNote.id !== "new" && !dirty && !!editorContent.trim()}>
               <div className="flex-1 w-full p-4 sm:p-8 overflow-y-auto custom-scrollbar bg-slate-50/30">                
               <div className="max-w-3xl mx-auto">
                 <ReactMarkdown
@@ -382,6 +381,7 @@ export default function AnotacoesPage() {
                 </ReactMarkdown>
               </div>
               </div>
+              </NoteStudyView>
             ) : (
               <textarea
                 value={editorContent}

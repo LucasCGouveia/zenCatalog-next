@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Headphones, LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
+import type { Playback } from "../audio/review";
 
-export default function NoteAudioPlayer({ noteId }: { noteId: string }) {
+export default function NoteAudioPlayer({ noteId, onStart, onProgress }: { noteId: string; onStart?: () => void; onProgress?: (position: Playback) => void }) {
   const [source, setSource] = useState("");
   const [part, setPart] = useState(0);
   const [total, setTotal] = useState(0);
@@ -25,11 +26,13 @@ export default function NoteAudioPlayer({ noteId }: { noteId: string }) {
 
   async function load(index: number) {
     if (pending.current) return;
+    onStart?.();
     audio.current?.pause();
     const cached = cache.current.get(index);
     if (cached) {
       setPart(index);
       setSource(cached);
+      onProgress?.({ part: index, fraction: 0 });
       return;
     }
     const controller = new AbortController();
@@ -53,6 +56,7 @@ export default function NoteAudioPlayer({ noteId }: { noteId: string }) {
       setTotal(Number(response.headers.get("X-Audio-Parts")) || 1);
       setPart(index);
       setSource(url);
+      onProgress?.({ part: index, fraction: 0 });
     } catch (error) {
       if (!controller.signal.aborted) toast.error(error instanceof Error ? error.message : "Erro ao gerar áudio.");
     } finally {
@@ -80,7 +84,10 @@ export default function NoteAudioPlayer({ noteId }: { noteId: string }) {
           </div>
           {/* Preserve the media element across parts so volume and mute are not reset. */}
           <audio ref={audio} src={source} controls autoPlay preload="metadata"
-            className="w-full" onEnded={() => { if (part + 1 < total) void load(part + 1); }} />
+            className="w-full"
+            onPlay={e => { const a = e.currentTarget; onStart?.(); onProgress?.({ part, fraction: a.duration > 0 ? a.currentTime / a.duration : 0 }); }}
+            onTimeUpdate={e => { const a = e.currentTarget; if (a.duration > 0 && Number.isFinite(a.duration)) onProgress?.({ part, fraction: a.currentTime / a.duration }); }}
+            onEnded={() => { if (part + 1 < total) void load(part + 1); }} />
         </div>
       )}
     </div>

@@ -25,3 +25,7 @@ Os novos endpoints exigem sessão; o áudio só é gerado para notas pertencente
 - Conferir limite de payload e timeout do ambiente de deploy.
 
 Documentação: https://ai.google.dev/gemini-api/docs/speech-generation
+
+## Leitura acompanhada e revisão
+
+A leitura mostra os mesmos trechos enviados ao TTS. O trecho atual é exato; a frase destacada é uma estimativa proporcional ao tempo do áudio, não um alinhamento palavra por palavra. Markdown continua disponível. Selecione texto dentro de um trecho ou marque a frase atual. As marcações são persistidas separadamente, permanecem listadas após editar a nota e são identificadas como versão anterior. Não alteram o Markdown nem a revisão do áudio. A migration adicional cria NoteReviewMark. Testar seleção, rolagem, pausa, avanço, recarregamento, edição e isolamento entre usuários em DEV.

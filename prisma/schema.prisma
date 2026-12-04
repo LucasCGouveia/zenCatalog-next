@@ -133,6 +133,7 @@ model Note {
   content     String
   folderId    String
   folder      Folder       @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  reviewMarks NoteReviewMark[]
   agendaCards AgendaCard[]
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
@@ -200,4 +201,18 @@ model AgendaCard {
 
   @@index([boardId, statusId, laneId])
   @@index([noteId])
+}
+
+model NoteReviewMark {
+  id         String   @id @default(cuid())
+  noteId     String
+  note       Note     @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  version    String
+  partIndex  Int
+  start      Int
+  end        Int
+  quote      String
+  createdAt  DateTime @default(now())
+  @@index([noteId])
+  @@unique([noteId, version, partIndex, start, end])
 }
