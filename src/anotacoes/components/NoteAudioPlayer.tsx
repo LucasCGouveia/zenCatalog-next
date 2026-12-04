@@ -78,7 +78,8 @@ export default function NoteAudioPlayer({ noteId }: { noteId: string }) {
             <button disabled={busy || part + 1 >= total} onClick={() => load(part + 1)} className="disabled:opacity-40 text-blue-700">Próximo</button>
             {busy && <span role="status">Gerando próximo trecho...</span>}
           </div>
-          <audio ref={audio} key={source} src={source} controls autoPlay preload="metadata"
+          {/* Preserve the media element across parts so volume and mute are not reset. */}
+          <audio ref={audio} src={source} controls autoPlay preload="metadata"
             className="w-full" onEnded={() => { if (part + 1 < total) void load(part + 1); }} />
         </div>
       )}
