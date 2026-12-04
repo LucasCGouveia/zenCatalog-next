@@ -5,6 +5,8 @@ import { Save, Sparkles, MessageSquare, HardDrive, RefreshCw, CheckCircle2 } fro
 import { getUserPrompts, updatePromptsAction } from '@/src/layout/actions/configActions';
 import { useSession } from 'next-auth/react';
 import { Toast } from '@/public/components/Toast';
+import AudioSettings from '@/src/anotacoes/components/AudioSettings';
+import { Headphones } from 'lucide-react';
 
 export default function ConfiguracoesPage() {
   const { data: session } = useSession();
@@ -52,6 +54,7 @@ export default function ConfiguracoesPage() {
     { id: "videos", label: "Prompt Vídeos", icon: Sparkles },
     { id: "chat", label: "Prompt ChatZen", icon: MessageSquare },
     { id: "storage", label: "Armazenamento", icon: HardDrive },
+    { id: "audio", label: "Áudio e voz", icon: Headphones },
   ];
 
   return (
@@ -72,7 +75,7 @@ export default function ConfiguracoesPage() {
       </header>
 
       {/* Navegação por Abas (O seu "Broadcamp") */}
-      <div className="flex bg-blue-950/40 p-1.5 rounded-[2rem] border border-white/5 self-start w-fit">
+      <div className="flex flex-wrap bg-blue-950/40 p-1.5 rounded-[2rem] border border-white/5 self-start w-fit">
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -154,7 +157,8 @@ export default function ConfiguracoesPage() {
         )}
 
         {/* BOTÃO SALVAR (Fixo no rodapé do card) */}
-        {activeTab !== "storage" && (
+        {activeTab === "audio" && <AudioSettings />}
+        {activeTab !== "storage" && activeTab !== "audio" && (
           <div className="mt-auto pt-8 flex justify-end">
             <button
               onClick={handleSave}

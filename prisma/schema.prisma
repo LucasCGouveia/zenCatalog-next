@@ -18,6 +18,9 @@ model User {
   systemPrompt String? @default("Você é um assistente especializado em organização de biblioteca de vídeos. Analise o conteúdo e sugira uma nomenclatura organizada, resumo e tópicos principais.")
   chatPrompt   String? @default("Você é um assistente virtual prestativo. Responda às dúvidas do usuário com base no contexto dos vídeos catalogados e em seu conhecimento geral de forma clara e objetiva.")
 
+  audioModel String @default("gemini-3.8-flash-lite-tts")
+  audioVoice String @default("Kore")
+
   catalogs     Catalog[]
   chatMessages ChatMessage[]
   chatSessions ChatSession[]
@@ -181,6 +184,7 @@ model Note {
   content     String
   folderId    String
   folder      Folder       @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  reviewMarks NoteReviewMark[]
   agendaCards AgendaCard[]
   position    Int          @default(0)
   createdAt   DateTime     @default(now())
@@ -283,4 +287,18 @@ model LibraryDocumentChunk {
 
   @@unique([documentId, position])
   @@index([documentId])
+}
+
+model NoteReviewMark {
+  id         String   @id @default(cuid())
+  noteId     String
+  note       Note     @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  version    String
+  partIndex  Int
+  start      Int
+  end        Int
+  quote      String
+  createdAt  DateTime @default(now())
+  @@index([noteId])
+  @@unique([noteId, version, partIndex, start, end])
 }

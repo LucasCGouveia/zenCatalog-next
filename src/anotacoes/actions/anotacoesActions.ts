@@ -42,7 +42,6 @@ export async function getFolders() {
     orderBy: { createdAt: "desc" },
   });
 }
-
 export async function createFolder(name: string) {
   const userId = await getUserId();
 
@@ -55,7 +54,6 @@ export async function createFolder(name: string) {
 
   revalidatePath("/anotacoes");
 }
-
 export async function deleteFolder(id: string) {
   const userId = await getUserId();
   await prisma.folder.deleteMany({ where: { id, userId } });
@@ -66,7 +64,7 @@ export async function createNote(folderId: string, title: string, content: strin
   const userId = await getUserId();
   await assertOwnedFolder(folderId, userId);
 
-  await prisma.note.create({
+  const note = await prisma.note.create({
     data: {
       title,
       content,
@@ -75,8 +73,8 @@ export async function createNote(folderId: string, title: string, content: strin
     },
   });
   revalidatePath("/anotacoes");
+  return note;
 }
-
 export async function updateNote(id: string, title: string, content: string) {
   const userId = await getUserId();
   const note = await prisma.note.findFirst({
@@ -91,7 +89,6 @@ export async function updateNote(id: string, title: string, content: string) {
   });
   revalidatePath("/anotacoes");
 }
-
 export async function deleteNote(id: string) {
   const userId = await getUserId();
   await prisma.note.deleteMany({ where: { id, folder: { userId } } });

@@ -29,9 +29,12 @@ import {
   Save,
   Trash2,
   Upload,
+  Sparkles,
+  ClipboardPaste,
   X,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
+import NoteStudyView from "@/src/anotacoes/components/NoteStudyView";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { toast } from "sonner";
@@ -206,6 +209,48 @@ export default function AnotacoesPage() {
   const [isExporting, setIsExporting] = useState(false);
   const [editorTitle, setEditorTitle] = useState("");
   const [editorContent, setEditorContent] = useState("");
+  const [formatting, setFormatting] = useState(false);
+  const [beforeMarkdown, setBeforeMarkdown] = useState<string | null>(null);
+  const editorKey = `${selectedNote?.id}:${selectedNote?.folderId}`;
+  const editorIdentity = useRef(editorKey);
+  editorIdentity.current = editorKey;
+  const dirty = selectedNote?.title !== editorTitle || selectedNote?.content !== editorContent;
+
+  async function formatMarkdown() {
+    if (formatting || !editorContent.trim()) return;
+    const original = editorContent;
+    const identity = editorIdentity.current;
+    setFormatting(true);
+    try {
+      const response = await fetch("/api/anotacoes/markdown", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: original }),
+      });
+      const data = await response.json();
+      if (!response.ok || typeof data.markdown !== "string") throw new Error(data.error || "Erro na conversão.");
+      if (editorIdentity.current !== identity) return;
+      setBeforeMarkdown(original);
+      setEditorContent((current) => current === original ? data.markdown : current);
+      toast.success("Markdown gerado. Revise antes de salvar.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Erro na conversão.");
+    } finally {
+      setFormatting(false);
+    }
+  }
+
+  async function pasteContent() {
+    const identity = editorIdentity.current;
+    try {
+      const pasted = await navigator.clipboard.readText();
+      if (editorIdentity.current === identity && pasted) {
+        setEditorContent((current) => current ? current + "\n\n" + pasted : pasted);
+      }
+    } catch {
+      toast.error("Use Ctrl+V (ou Cmd+V) para colar no editor.");
+    }
+  }
   const [isImporting, setIsImporting] = useState(false);
   const [draggedNote, setDraggedNote] = useState<NoteType | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -265,6 +310,7 @@ export default function AnotacoesPage() {
       return;
     }
 
+    setBeforeMarkdown(null);
     setSelectedNote({ id: "new", title: "", content: "", folderId: selectedFolder, position: 0 });
     setEditorTitle("");
     setEditorContent("");
@@ -273,16 +319,20 @@ export default function AnotacoesPage() {
   }
 
   async function handleSaveNote() {
+    if (formatting || !selectedNote) return;
     if (!selectedFolder || !editorTitle.trim()) {
       toast.error("Título é obrigatório.");
       return;
     }
 
-    const isNewNote = selectedNote?.id === "new";
+    const isNewNote = selectedNote.id === "new";
+    const folderId = selectedNote.folderId;
 
     try {
+      let savedId = selectedNote.id;
       if (isNewNote) {
-        await createNote(selectedFolder, editorTitle, editorContent);
+        const created = await createNote(folderId, editorTitle, editorContent);
+        savedId = created.id;
         toast.success("Nota criada!");
       } else if (selectedNote?.id) {
         await updateNote(selectedNote.id, editorTitle, editorContent);
@@ -292,12 +342,11 @@ export default function AnotacoesPage() {
       const updatedFolders = (await getFolders()) as FolderType[];
       setFolders(updatedFolders);
       const currentFolder = updatedFolders.find((folder) => folder.id === selectedFolder);
-      const noteToSelect = isNewNote
-        ? currentFolder?.notes.filter((note) => note.title === editorTitle).pop()
-        : currentFolder?.notes.find((note) => note.id === selectedNote?.id);
+      const noteToSelect = currentFolder?.notes.find((note) => note.id === savedId);
 
       if (noteToSelect) {
         setSelectedNote(noteToSelect);
+        setBeforeMarkdown(null);
         setIsPreview(true);
       }
     } catch (error) {
@@ -354,6 +403,7 @@ export default function AnotacoesPage() {
   }
 
   function selectNote(note: NoteType) {
+    setBeforeMarkdown(null);
     setSelectedNote(note);
     setEditorTitle(note.title);
     setEditorContent(note.content);
@@ -746,6 +796,7 @@ export default function AnotacoesPage() {
                 {!isPresenting && (
                   <button
                     onClick={handleSaveNote}
+                    disabled={formatting}
                     className="flex h-11 items-center gap-2 rounded-xl bg-blue-600 px-3 font-medium text-white shadow-lg shadow-blue-600/20 hover:bg-blue-700 sm:px-4"
                   >
                     <Save size={18} />
@@ -755,7 +806,25 @@ export default function AnotacoesPage() {
               </div>
             </header>
 
+            {!isPreview && (
+              <div className="flex flex-wrap gap-2 border-b border-slate-100 p-3 text-sm text-slate-700">
+                <button onClick={pasteContent} disabled={formatting} className="flex items-center gap-2 rounded-lg px-3 py-2 hover:bg-slate-100 disabled:opacity-50">
+                  <ClipboardPaste size={16} /> Colar texto
+                </button>
+                <button onClick={formatMarkdown} disabled={formatting || !editorContent.trim()} className="flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-blue-700 disabled:opacity-50">
+                  <Sparkles size={16} /> {formatting ? "Convertendo..." : "Transformar em Markdown"}
+                </button>
+                {beforeMarkdown !== null && (
+                  <button disabled={formatting} onClick={() => { setEditorContent(beforeMarkdown); setBeforeMarkdown(null); }} className="px-3 py-2 text-blue-700">
+                    Restaurar original
+                  </button>
+                )}
+              </div>
+            )}
+            {isPreview && dirty && <p className="px-4 py-2 text-sm text-slate-500">Salve as alterações para ouvir esta versão.</p>}
+
             {isPreview ? (
+              <NoteStudyView key={JSON.stringify([selectedNote.id, editorTitle, editorContent])} note={selectedNote} enabled={selectedNote.id !== "new" && !dirty && !!editorContent.trim()}>
               <div className="custom-scrollbar w-full flex-1 overflow-y-auto overscroll-contain bg-slate-50/30 px-4 py-5 sm:p-8">
                 <article
                   className="mx-auto max-w-4xl break-words pb-[max(2rem,env(safe-area-inset-bottom))] text-slate-700"
@@ -784,9 +853,11 @@ export default function AnotacoesPage() {
                   </ReactMarkdown>
                 </article>
               </div>
+              </NoteStudyView>
             ) : (
               <textarea
                 value={editorContent}
+                disabled={formatting}
                 onChange={(event) => setEditorContent(event.target.value)}
                 placeholder="Cole ou escreva aqui o conteúdo da aula..."
                 className="w-full flex-1 resize-none bg-white p-4 font-mono text-base leading-relaxed text-slate-700 outline-none sm:p-8 sm:text-lg"
