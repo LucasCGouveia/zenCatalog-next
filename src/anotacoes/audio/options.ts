@@ -1,6 +1,8 @@
+export const WAVENET_MODEL = "google-cloud-wavenet";
 export const AUDIO_MODELS = [
   { id: "gemini-3.8-flash-lite-tts", label: "Gemini 3.8 Flash-Lite TTS — leitura econômica" },
   { id: "gemini-3.8-flash-tts", label: "Gemini 3.8 Flash TTS — narração expressiva" },
+  { id: WAVENET_MODEL, label: "Google Cloud WaveNet — franquia mensal (requer faturamento)" },
 ] as const;
 
 export const AUDIO_VOICES = [
@@ -18,4 +20,18 @@ export function isAudioModel(value: unknown): value is string {
 }
 export function isAudioVoice(value: unknown): value is string {
   return AUDIO_VOICES.some(voice => voice.id === value);
+}
+
+export const WAVENET_VOICES = [
+  { id: "pt-BR-Wavenet-A", label: "WaveNet A — feminina" },
+  { id: "pt-BR-Wavenet-B", label: "WaveNet B — masculina" },
+  { id: "pt-BR-Wavenet-C", label: "WaveNet C — feminina" },
+  { id: "pt-BR-Wavenet-D", label: "WaveNet D — feminina" },
+  { id: "pt-BR-Wavenet-E", label: "WaveNet E — masculina" },
+] as const;
+export function voicesForModel(model: string) {
+  return model === WAVENET_MODEL ? WAVENET_VOICES : AUDIO_VOICES;
+}
+export function isVoiceForModel(model: string, voice: unknown): voice is string {
+  return voicesForModel(model).some(item => item.id === voice);
 }

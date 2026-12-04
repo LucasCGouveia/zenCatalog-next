@@ -33,3 +33,13 @@ A leitura mostra os mesmos trechos enviados ao TTS. O trecho atual é exato; a f
 ## Começar por outro trecho
 
 Use o seletor no player ou o botão Ouvir daqui de qualquer trecho da leitura acompanhada. A primeira chamada pode começar em qualquer índice válido; as chamadas seguintes mantêm a revisão retornada pelo servidor. Não são gerados os áudios anteriores. A geração sequencial, cache em memória, volume e marcações permanecem disponíveis. Homologar início no trecho 6, avanço para 7, retorno a trecho não gerado, repetição do trecho atual e troca de nota durante geração.
+
+## Falhas, quota e logs
+
+O player exibe alerta persistente com trecho, HTTP, código de suporte e tentativa manual do mesmo trecho. Respeita Retry-After e RetryInfo quando presentes; para 429 sem indicação aplica espera mínima de 60 segundos (não significa que a cota foi renovada). Cota diária explicitamente identificada não é tratada como falha de curto prazo. Não há retries automáticos nem fallback para outro provedor. Logs JSON no servidor: note_audio.started/completed/failed, requestId, modelo, trecho, duração, caracteres/bytes, status e métricas de quota permitidas; nunca logar texto, chave, token ou resposta integral. Áudio em memória permanece disponível enquanto o player estiver montado. Consulte https://aistudio.google.com/rate-limit.
+
+## Google Cloud WaveNet (opcional)
+
+Desabilitado por padrão. Para disponibilizar: habilitar Text-to-Speech API e faturamento em projeto Google Cloud próprio, configurar Application Default Credentials (ADC) de identidade autorizada e definir no ambiente do servidor GOOGLE_CLOUD_TTS_ENABLED=true e GOOGLE_CLOUD_TTS_QUOTA_PROJECT=ID_DO_PROJETO. A identidade precisa de permissões de síntese e serviceusage.services.use no projeto de quota. Não colocar credenciais no Git ou NEXT_PUBLIC. Selecionar WaveNet e uma voz pt-BR na aba Áudio e voz; não há troca automática. O plano gratuito mensal é sujeito às regras da Cloud e excedentes podem ser cobrados; configure alertas e limites adequados antes de habilitar. A API do Gemini existente não autentica Cloud TTS. A opção usa LINEAR16/WAV e o mesmo player; nenhuma migration adicional. Referências: https://cloud.google.com/text-to-speech/pricing e https://docs.cloud.google.com/text-to-speech/docs/reference/rest/v1/text/synthesize.
+
+Validar em DEV: 429 com e sem Retry-After, cota diária, 503, rede, retomada do trecho, reprodução de cache, logs e WaveNet com ADC real. Testes unitários: npx tsx --test src/anotacoes/audio/errors.test.ts.

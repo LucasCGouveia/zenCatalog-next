@@ -1,87 +1,114 @@
+import { randomUUID } from "node:crypto";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { narrationText, splitNarration } from "@/src/anotacoes/audio/narration";
-import { isAudioModel, isAudioVoice } from "@/src/anotacoes/audio/options";
+import { isAudioModel, isVoiceForModel, WAVENET_MODEL } from "@/src/anotacoes/audio/options";
+import { readQuota, audioRetrySeconds, type AudioErrorCode } from "@/src/anotacoes/audio/errors";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
-type Interaction = {
-  status?: string;
-  steps?: { type?: string; content?: { type?: string; data?: string }[] }[];
-};
+type Interaction = { status?: string; steps?: { type?: string; content?: { type?: string; data?: string }[] }[] };
 
 export async function POST(request: Request) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) return Response.json({ error: "Não autorizado" }, { status: 401 });
-  const body = await request.json().catch(() => null);
-  if (typeof body?.noteId !== "string" || !Number.isInteger(body.part) || body.part < 0) {
-    return Response.json({ error: "Solicitação inválida." }, { status: 400 });
+  const requestId = randomUUID();
+  const started = Date.now();
+  let part: number | undefined;
+  let model: string | undefined;
+  function log(level: "info" | "warn" | "error", event: string, data: Record<string, unknown> = {}) {
+    console[level](JSON.stringify({ event: "note_audio." + event, requestId, part: part === undefined ? undefined : part + 1, model, durationMs: Date.now() - started, ...data }));
   }
-  const note = await prisma.note.findFirst({
-    where: { id: body.noteId, folder: { userId: session.user.id } },
-    select: { title: true, content: true, updatedAt: true },
-  });
-  if (!note) return Response.json({ error: "Nota não encontrada." }, { status: 404 });
-  const revision = note.updatedAt.toISOString();
-  // A new playback session may start at any valid part. Once the client receives a
-  // revision, subsequent requests must still refer to that same saved note.
-  if (body.revision !== undefined && body.revision !== revision) {
-    return Response.json({ error: "A nota foi alterada. Reabra a anotação para ouvir a versão atual." }, { status: 409 });
+  function fail(status: number, code: AudioErrorCode, message: string, extra: { retryAfterSeconds?: number; upstreamStatus?: number; quotaMetrics?: string[] } = {}) {
+    log(status >= 500 ? "error" : "warn", "failed", { status, code, ...extra });
+    const headers: Record<string,string> = { "Cache-Control": "no-store", "X-Request-Id": requestId };
+    if (extra.retryAfterSeconds !== undefined && extra.retryAfterSeconds > 0) headers["Retry-After"] = String(extra.retryAfterSeconds);
+    return Response.json({ error: message, code, requestId, retryAfterSeconds: extra.retryAfterSeconds }, { status, headers });
   }
-  if (!note.content.trim()) return Response.json({ error: "A nota não contém texto." }, { status: 400 });
-  if (note.content.length + note.title.length > 60000) {
-    return Response.json({ error: "Divida notas com mais de 60 mil caracteres para ouvir." }, { status: 400 });
-  }
-  const parts = splitNarration(narrationText(note.title, note.content));
-  if (!parts[body.part]) return Response.json({ error: "Trecho inválido." }, { status: 400 });
-  const settings = await prisma.user.findUnique({
-    where: { id: session.user.id }, select: { audioModel: true, audioVoice: true },
-  });
-  if (!settings || !isAudioModel(settings.audioModel) || !isAudioVoice(settings.audioVoice)) {
-    return Response.json({ error: "Revise o modelo e a voz em Configurações." }, { status: 400 });
-  }
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) return Response.json({ error: "GEMINI_API_KEY não configurada." }, { status: 503 });
 
   try {
-    const upstream = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(110000)]),
-      cache: "no-store",
-      body: JSON.stringify({
-        model: settings.audioModel,
-        input: [{ type: "user_input", content: [{
-          type: "text", text: parts[body.part],
-          annotations: [{ type: "speech_metadata", style: "Natural, calm, clear educational narration in Brazilian Portuguese" }],
-        }] }],
-        response_format: { type: "audio" },
-        generation_config: { speech_config: [{ voice: settings.audioVoice }] },
-      }),
+    const session = await getServerSession(authOptions);
+    if (!session?.user?.id) return fail(401, "REQUEST_FAILED", "Sua sessão expirou. Entre novamente.");
+    const body = await request.json().catch(() => null);
+    if (typeof body?.noteId !== "string" || !Number.isInteger(body.part) || body.part < 0) return fail(400, "REQUEST_FAILED", "Solicitação inválida.");
+    part = body.part as number;
+    const note = await prisma.note.findFirst({
+      where: { id: body.noteId, folder: { userId: session.user.id } },
+      select: { title: true, content: true, updatedAt: true },
     });
+    if (!note) return fail(404, "REQUEST_FAILED", "Nota não encontrada.");
+    const revision = note.updatedAt.toISOString();
+    if (body.revision !== undefined && body.revision !== revision) return fail(409, "REQUEST_FAILED", "A nota foi alterada. Reabra a anotação para ouvir a versão atual.");
+    if (!note.content.trim()) return fail(400, "REQUEST_FAILED", "A nota não contém texto.");
+    if (note.content.length + note.title.length > 60000) return fail(400, "REQUEST_FAILED", "Divida notas com mais de 60 mil caracteres para ouvir.");
+    const parts = splitNarration(narrationText(note.title, note.content));
+    const text = parts[part];
+    if (!text) return fail(400, "REQUEST_FAILED", "Trecho inválido.");
+    const settings = await prisma.user.findUnique({
+      where: { id: session.user.id }, select: { audioModel: true, audioVoice: true },
+    });
+    if (!settings || !isAudioModel(settings.audioModel) || !isVoiceForModel(settings.audioModel, settings.audioVoice)) return fail(400, "CONFIGURATION", "Revise o modelo e a voz em Configurações.");
+    model = settings.audioModel;
+    const cloud = model === WAVENET_MODEL;
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(100000)]);
+    let upstream: Response;
+    log("info", "started", { total: parts.length, characters: text.length, provider: cloud ? "google-cloud" : "gemini" });
+    if (cloud) {
+      if (process.env.GOOGLE_CLOUD_TTS_ENABLED !== "true") return fail(503, "CONFIGURATION", "Google Cloud TTS não habilitado no servidor.");
+      const project = process.env.GOOGLE_CLOUD_TTS_QUOTA_PROJECT;
+      if (!project) return fail(503, "CONFIGURATION", "Projeto de cobrança Cloud TTS não configurado.");
+      let token: string | null;
+      try {
+        const { google } = await import("googleapis");
+        const auth = new google.auth.GoogleAuth({ scopes: ["https://www.googleapis.com/auth/cloud-platform"] });
+        token = await auth.getAccessToken();
+      } catch {
+        return fail(503, "CONFIGURATION", "Credenciais do Google Cloud TTS indisponíveis.");
+      }
+      if (!token) return fail(503, "CONFIGURATION", "Credenciais do Google Cloud TTS indisponíveis.");
+      upstream = await fetch("https://texttospeech.googleapis.com/v1/text:synthesize", {
+        method: "POST", signal, cache: "no-store",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token, "x-goog-user-project": project },
+        body: JSON.stringify({ input: { text }, voice: { languageCode: "pt-BR", name: settings.audioVoice }, audioConfig: { audioEncoding: "LINEAR16" } }),
+      });
+    } else {
+      const key = process.env.GEMINI_API_KEY;
+      if (!key) return fail(503, "CONFIGURATION", "GEMINI_API_KEY não configurada.");
+      upstream = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+        method: "POST", signal, cache: "no-store",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify({
+          model, input: [{ type: "user_input", content: [{
+            type: "text", text,
+            annotations: [{ type: "speech_metadata", style: "Natural, calm, clear educational narration in Brazilian Portuguese" }],
+          }] }],
+          response_format: { type: "audio" },
+          generation_config: { speech_config: [{ voice: settings.audioVoice }] },
+        }),
+      });
+    }
     if (!upstream.ok) {
-      return Response.json({ error: upstream.status === 429
-        ? "Limite do Gemini atingido. Tente novamente mais tarde."
-        : "O Google não conseguiu gerar o áudio. Verifique o modelo e a disponibilidade da API." },
-        { status: upstream.status === 429 ? 429 : 502 });
+      const quota = readQuota(await upstream.json().catch(() => null), upstream.headers.get("Retry-After"));
+      const code: AudioErrorCode = upstream.status === 429 ? quota.daily ? "DAILY_QUOTA" : "RATE_LIMIT" :
+        upstream.status >= 500 ? "PROVIDER_UNAVAILABLE" : upstream.status === 401 || upstream.status === 403 ? "CONFIGURATION" : "PROVIDER_REJECTED";
+      const message = code === "DAILY_QUOTA" ? "O Google informou que a cota diária foi atingida. Consulte os limites do projeto antes de tentar novamente." :
+        code === "RATE_LIMIT" ? "O Google limitou temporariamente a geração ou esgotou uma cota. Aguarde e tente este trecho novamente; confira os limites se persistir." :
+        code === "PROVIDER_UNAVAILABLE" ? "O serviço de áudio do Google está indisponível. Tente novamente." :
+        code === "CONFIGURATION" ? "O Google recusou as credenciais ou permissões. Verifique a configuração da API." : "O Google recusou a geração. Verifique o modelo e a voz.";
+      const delay = audioRetrySeconds(code, quota.retryAfterSeconds);
+      return fail(upstream.status === 429 ? 429 : 502, code, message, { upstreamStatus: upstream.status, quotaMetrics: quota.quotaMetrics, retryAfterSeconds: delay || undefined });
     }
-    const interaction: Interaction = await upstream.json();
-    const audio = interaction.steps?.filter(step => step.type === "model_output")
-      .flatMap(step => step.content || []).filter(part => part.type === "audio" && part.data).pop();
-    if (!audio?.data || (interaction.status && interaction.status !== "completed")) {
-      return Response.json({ error: "Áudio incompleto ou indisponível." }, { status: 502 });
-    }
-    const wav = Buffer.from(audio.data, "base64");
-    if (wav.length <= 44 || wav.toString("ascii", 0, 4) !== "RIFF" || wav.toString("ascii", 8, 12) !== "WAVE") {
-      return Response.json({ error: "Formato de áudio inesperado." }, { status: 502 });
-    }
-    return new Response(new Uint8Array(wav), {
-      headers: { "Content-Type": "audio/wav", "Cache-Control": "private, no-store",
-        "X-Audio-Parts": String(parts.length), "X-Note-Revision": revision },
-    });
-  } catch {
-    return Response.json({ error: "Falha ou tempo limite ao gerar áudio. Tente novamente." }, { status: 502 });
+    const result = await upstream.json();
+    const interaction = result as Interaction;
+    const data: unknown = cloud ? result.audioContent : interaction.steps?.filter(step => step.type === "model_output").flatMap(step => step.content || []).filter(p => p.type === "audio" && p.data).pop()?.data;
+    if (typeof data !== "string" || (!cloud && interaction.status && interaction.status !== "completed")) return fail(502, "INVALID_AUDIO", "Áudio incompleto ou indisponível.");
+    const wav = Buffer.from(data, "base64");
+    if (wav.length <= 44 || wav.toString("ascii", 0, 4) !== "RIFF" || wav.toString("ascii", 8, 12) !== "WAVE") return fail(502, "INVALID_AUDIO", "Formato de áudio inesperado.");
+    log("info", "completed", { bytes: wav.length, total: parts.length });
+    return new Response(new Uint8Array(wav), { headers: { "Content-Type": "audio/wav", "Cache-Control": "private, no-store", "X-Audio-Parts": String(parts.length), "X-Note-Revision": revision, "X-Request-Id": requestId } });
+  } catch (error) {
+    if (request.signal.aborted) return fail(499, "REQUEST_FAILED", "Solicitação cancelada.");
+    if (error instanceof Error && error.name === "TimeoutError") return fail(504, "TIMEOUT", "O Google demorou demais para gerar o áudio. Tente novamente.");
+    return fail(502, "REQUEST_FAILED", "Falha ao gerar áudio. Tente novamente.");
   }
 }

@@ -20,6 +20,19 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
   const [total, setTotal] = useState(partCount);
   const [chosenPart, setChosenPart] = useState(0);
   const [busy, setBusy] = useState(false);
+  type Failure = { index: number; message: string; status?: number; code?: string; requestId?: string; retryAt: number };
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const [clock, setClock] = useState(0);
+  const cooldown = useRef(0);
+  const cacheHas = (index: number) => cache.current.has(index);
+  useEffect(() => {
+    if (!failure?.retryAt) return;
+    const tick = () => setClock(Date.now());
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [failure?.retryAt]);
+  const remaining = Math.max(0, Math.ceil(((failure?.retryAt || 0) - clock) / 1000));
   const cache = useRef(new Map<number, string>());
   const revision = useRef("");
   const pending = useRef<AbortController | null>(null);
@@ -36,6 +49,8 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
 
   async function load(index: number) {
     if (pending.current || !Number.isInteger(index) || index < 0 || index >= total) return;
+    if (!cacheHas(index) && Date.now() < cooldown.current) return;
+    if (Date.now() >= cooldown.current) setFailure(null);
     setChosenPart(index);
     onStart?.();
     audio.current?.pause();
@@ -62,7 +77,17 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
       });
       if (!response.ok) {
         const error = await response.json().catch(() => null);
-        throw new Error(error?.error || "Erro ao gerar áudio.");
+        const status = response.status;
+        const seconds = typeof error?.retryAfterSeconds === "number" && Number.isFinite(error.retryAfterSeconds) ? Math.max(0, error.retryAfterSeconds) : status === 429 && error?.code !== "DAILY_QUOTA" ? 60 : 0;
+        const retryAt = seconds ? Date.now() + seconds * 1000 : 0;
+        cooldown.current = Math.max(cooldown.current, retryAt);
+        if (controller.signal.aborted) return;
+        const issue: Failure = { index, status, code: error?.code, message: typeof error?.error === "string" ? error.error : "Erro ao gerar áudio.", requestId: response.headers.get("X-Request-Id") || undefined, retryAt };
+        setClock(Date.now());
+        setFailure(issue);
+        toast.error(issue.message);
+        console.warn("note_audio.failed", { status, part: index + 1, code: issue.code, requestId: issue.requestId });
+        return;
       }
       const blob = await response.blob();
       if (controller.signal.aborted) return;
@@ -74,7 +99,12 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
       setSource(url);
       onProgress?.({ part: index, fraction: 0 });
     } catch (error) {
-      if (!controller.signal.aborted) toast.error(error instanceof Error ? error.message : "Erro ao gerar áudio.");
+      if (!controller.signal.aborted) {
+        const message = "Falha de conexão ao gerar áudio. Verifique a rede e tente novamente.";
+        setFailure({ index, message, retryAt: 0 });
+        toast.error(message);
+        console.warn("note_audio.network_error", { part: index + 1 });
+      }
     } finally {
       if (pending.current === controller) {
         pending.current = null;
@@ -86,6 +116,16 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
   useImperativeHandle(ref, () => ({ playFrom: index => { void load(index); } }));
   return (
     <div className="border-b border-slate-100 bg-blue-50/40 px-4 py-3 text-slate-700">
+      {failure && <div role="alert" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+        <p className="font-bold">Reprodução interrompida no trecho {failure.index + 1}{failure.status ? " · HTTP " + failure.status : ""}</p>
+        <p className="mt-1">{failure.message}</p>
+        {failure.requestId && <p className="text-xs mt-1 break-all">Código de suporte: {failure.requestId}</p>}
+        <div className="flex flex-wrap gap-3 items-center mt-2">
+          <button disabled={busy || remaining > 0} onClick={() => load(failure.index)} className="rounded bg-amber-800 px-3 py-2 text-white font-semibold disabled:opacity-50">{remaining > 0 ? "Tentar novamente em " + remaining + "s" : "Tentar novamente"}</button>
+          {failure.status === 429 && <a href="https://aistudio.google.com/rate-limit" target="_blank" rel="noreferrer" className="underline">Limites do Gemini</a>}
+        </div>
+        <p className="mt-1 text-xs">Os áudios já gerados continuam disponíveis nesta sessão. Nenhum novo pedido automático é feito após uma falha.</p>
+      </div>}
       {total > 1 && <div className="flex flex-wrap items-center gap-2 mb-2 text-sm">
         <label className="flex items-center gap-2">Começar pelo trecho
           <select aria-label="Começar pelo trecho" disabled={busy} value={chosenPart} onChange={e => setChosenPart(Number(e.target.value))} className="border border-slate-200 bg-white rounded-lg px-2 py-1.5">
@@ -113,7 +153,8 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
             className="w-full"
             onPlay={e => { const a = e.currentTarget; onStart?.(); onProgress?.({ part, fraction: a.duration > 0 ? a.currentTime / a.duration : 0 }); }}
             onTimeUpdate={e => { const a = e.currentTarget; if (a.duration > 0 && Number.isFinite(a.duration)) onProgress?.({ part, fraction: a.currentTime / a.duration }); }}
-            onEnded={() => { if (part + 1 < total) void load(part + 1); }} />
+            onError={() => { if (source && !busy) { cache.current.delete(part); URL.revokeObjectURL(source); setFailure({ index: part, message: "O navegador não conseguiu reproduzir este áudio.", retryAt: 0 }); } }}
+            onEnded={() => { if (part + 1 < total && (!failure || cacheHas(part + 1))) void load(part + 1); }} />
         </div>
       )}
     </div>
