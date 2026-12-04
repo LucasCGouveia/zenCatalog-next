@@ -37,6 +37,7 @@ import { useSearchParams } from "next/navigation";
 import NoteStudyView from "@/src/anotacoes/components/NoteStudyView";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { normalizeMarkdownParagraphs } from "@/src/anotacoes/utils/normalizeMarkdownParagraphs";
 import { toast } from "sonner";
 import {
   createFolder,
@@ -238,6 +239,17 @@ export default function AnotacoesPage() {
     } finally {
       setFormatting(false);
     }
+  }
+
+  function fixMarkdownLineBreaks() {
+    const normalized = normalizeMarkdownParagraphs(editorContent);
+    if (normalized === editorContent) {
+      toast.info("Nenhuma quebra simples de parágrafo para ajustar.");
+      return;
+    }
+    setBeforeMarkdown(editorContent);
+    setEditorContent(normalized);
+    toast.success("Quebras de linha ajustadas. Revise antes de salvar.");
   }
 
   async function pasteContent() {
@@ -813,6 +825,9 @@ export default function AnotacoesPage() {
                 </button>
                 <button onClick={formatMarkdown} disabled={formatting || !editorContent.trim()} className="flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-blue-700 disabled:opacity-50">
                   <Sparkles size={16} /> {formatting ? "Convertendo..." : "Transformar em Markdown"}
+                </button>
+                <button onClick={fixMarkdownLineBreaks} disabled={formatting || !editorContent.trim()} className="flex items-center gap-2 rounded-lg px-3 py-2 hover:bg-slate-100 disabled:opacity-50">
+                  Ajustar quebras de linha
                 </button>
                 {beforeMarkdown !== null && (
                   <button disabled={formatting} onClick={() => { setEditorContent(beforeMarkdown); setBeforeMarkdown(null); }} className="px-3 py-2 text-blue-700">
