@@ -47,3 +47,7 @@ Validar em DEV: 429 com e sem Retry-After, cota diária, 503, rede, retomada do 
 ## Formatação de parágrafos
 
 A conversão Gemini pede parágrafos sem quebra artificial de largura e normaliza quebras simples dentro de texto de parágrafos de nível superior, preservando a estrutura Markdown. Quebras explícitas, listas, tabelas, citações e código são mantidos. Notas existentes podem usar Ajustar quebras de linha no editor sem nova chamada à API; revise, restaure se necessário e salve manualmente. Testes: npx tsx --test src/anotacoes/utils/normalizeMarkdownParagraphs.test.ts.
+
+## Aparência do editor
+
+Quebras visuais automáticas do textarea não são novas linhas no Markdown. Desmarque Quebra visual automática para verificar linhas reais com rolagem horizontal; a contagem mostra as linhas do conteúdo, não da tela. Espaçamento compacto reduz a altura das linhas no editor e a margem dos parágrafos no modo Ler, além do espaçamento na leitura acompanhada. Ambos os controles são somente visuais e não alteram conteúdo, marcações, áudio ou exportação PDF. Homologação: alternar ambos com texto longo, diálogos e nota não salva; confirmar que não muda o estado de edição nem reinicia o player ao alternar espaçamento.

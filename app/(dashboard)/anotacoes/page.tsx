@@ -207,6 +207,8 @@ export default function AnotacoesPage() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isPresenting, setIsPresenting] = useState(false);
   const [readingSize, setReadingSize] = useState(18);
+  const [editorWrap, setEditorWrap] = useState(true);
+  const [compactSpacing, setCompactSpacing] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [editorTitle, setEditorTitle] = useState("");
   const [editorContent, setEditorContent] = useState("");
@@ -244,7 +246,7 @@ export default function AnotacoesPage() {
   function fixMarkdownLineBreaks() {
     const normalized = normalizeMarkdownParagraphs(editorContent);
     if (normalized === editorContent) {
-      toast.info("Nenhuma quebra simples de parágrafo para ajustar.");
+      toast.info("Não há quebras simples dentro dos parágrafos. Para mudar apenas a aparência, use Quebra visual ou Espaçamento compacto.");
       return;
     }
     setBeforeMarkdown(editorContent);
@@ -836,10 +838,19 @@ export default function AnotacoesPage() {
                 )}
               </div>
             )}
+            {!isPresenting && <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-slate-100 px-4 py-2 text-xs text-slate-600">
+              {!isPreview && <label className="flex items-center gap-2 cursor-pointer" title="Ajusta o texto à largura da tela, sem modificar o Markdown">
+                <input type="checkbox" checked={editorWrap} onChange={e => setEditorWrap(e.target.checked)} /> Quebra visual automática
+              </label>}
+              <label className="flex items-center gap-2 cursor-pointer" title="Reduz o espaçamento exibido, sem alterar o conteúdo da anotação">
+                <input type="checkbox" checked={compactSpacing} onChange={e => setCompactSpacing(e.target.checked)} /> Espaçamento compacto
+              </label>
+              {!isPreview && <span className="ml-auto tabular-nums text-slate-500" title="Linhas reais no texto, incluindo linhas em branco; não conta quebras visuais da tela">{editorContent ? editorContent.split(/\r\n|\r|\n/).length : 0} linhas no Markdown</span>}
+            </div>}
             {isPreview && dirty && <p className="px-4 py-2 text-sm text-slate-500">Salve as alterações para ouvir esta versão.</p>}
 
             {isPreview ? (
-              <NoteStudyView key={JSON.stringify([selectedNote.id, editorTitle, editorContent])} note={selectedNote} enabled={selectedNote.id !== "new" && !dirty && !!editorContent.trim()}>
+              <NoteStudyView key={JSON.stringify([selectedNote.id, editorTitle, editorContent])} note={selectedNote} compactSpacing={compactSpacing} enabled={selectedNote.id !== "new" && !dirty && !!editorContent.trim()}>
               <div className="custom-scrollbar w-full flex-1 overflow-y-auto overscroll-contain bg-slate-50/30 px-4 py-5 sm:p-8">
                 <article
                   className="mx-auto max-w-4xl break-words pb-[max(2rem,env(safe-area-inset-bottom))] text-slate-700"
@@ -848,7 +859,7 @@ export default function AnotacoesPage() {
                   <ReactMarkdown
                     remarkPlugins={[remarkGfm]}
                     components={{
-                      p: ({ children }) => <p className="mb-5 leading-[1.75]">{children}</p>,
+                      p: ({ children }) => <p className={compactSpacing ? "mb-2 leading-snug" : "mb-5 leading-[1.75]"}>{children}</p>,
                       strong: ({ children }) => <strong className="font-bold text-slate-900">{children}</strong>,
                       ul: ({ children }) => <ul className="mb-5 list-disc space-y-2 pl-6 leading-relaxed">{children}</ul>,
                       ol: ({ children }) => <ol className="mb-5 list-decimal space-y-2 pl-6 leading-relaxed">{children}</ol>,
@@ -875,7 +886,9 @@ export default function AnotacoesPage() {
                 disabled={formatting}
                 onChange={(event) => setEditorContent(event.target.value)}
                 placeholder="Cole ou escreva aqui o conteúdo da aula..."
-                className="w-full flex-1 resize-none bg-white p-4 font-mono text-base leading-relaxed text-slate-700 outline-none sm:p-8 sm:text-lg"
+                wrap={editorWrap ? "soft" : "off"}
+                style={{ whiteSpace: editorWrap ? "pre-wrap" : "pre", overflowWrap: editorWrap ? "break-word" : "normal", lineHeight: compactSpacing ? 1.25 : 1.625 }}
+                className="min-h-0 min-w-0 w-full flex-1 resize-none overflow-auto bg-white p-4 font-mono text-base text-slate-700 outline-none sm:p-8 sm:text-lg"
               />
             )}
           </>

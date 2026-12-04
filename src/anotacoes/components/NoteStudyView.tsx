@@ -9,7 +9,7 @@ import { addReviewMark, getReviewMarks, removeReviewMark } from "../actions/revi
 type Mark = Awaited<ReturnType<typeof getReviewMarks>>["marks"][number];
 type Selection = TextRange & { partIndex: number; quote: string };
 
-export default function NoteStudyView({ note, enabled, children }: { note: { id: string; title: string; content: string }; enabled: boolean; children: ReactNode }) {
+export default function NoteStudyView({ note, enabled, compactSpacing = false, children }: { note: { id: string; title: string; content: string }; enabled: boolean; compactSpacing?: boolean; children: ReactNode }) {
   const parts = useMemo(() => splitNarration(narrationText(note.title, note.content)), [note.title, note.content]);
   const [reading, setReading] = useState(false);
   const [position, setPosition] = useState<Playback | null>(null);
@@ -106,13 +106,13 @@ export default function NoteStudyView({ note, enabled, children }: { note: { id:
         <p className="w-full text-xs text-slate-500">Azul: frase estimada pelo tempo do áudio. Amarelo: revisão salva. Selecione texto dentro de um único trecho.</p>
         {selection && <p className="w-full text-xs text-slate-700 truncate">Selecionado: {selection.quote}</p>}
       </div>
-      <div ref={panel} className="flex-1 overflow-y-auto p-4 sm:p-8 space-y-5 text-slate-800">
+      <div ref={panel} className={"min-h-0 flex-1 overflow-y-auto p-4 sm:p-8 text-slate-800 " + (compactSpacing ? "space-y-2" : "space-y-5")}>
         {parts.map((text,index) => <div key={index} className={"max-w-3xl mx-auto rounded-xl border p-4 " + (activePart === index ? "border-blue-400 bg-blue-50/40" : "border-slate-200")}>
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2 select-none">
             <span className="text-xs font-semibold text-slate-500">Trecho {index+1} de {parts.length}{activePart === index ? " · Trecho atual" : ""}</span>
             <button disabled={audioBusy} onClick={() => playFrom(index)} aria-label={"Ouvir do trecho " + (index+1)} className="text-sm font-semibold text-blue-700 rounded-lg px-2 py-1 hover:bg-blue-100 disabled:opacity-40">▶ Ouvir daqui</button>
           </div>
-          <div data-part={index} className="whitespace-pre-wrap leading-relaxed break-words">{paintRanges(text, currentMarks.filter(m => m.partIndex === index), activePart === index ? active : undefined).map(piece => <span key={piece.start} data-active-sentence={piece.active ? "true" : undefined}
+          <div data-part={index} className={"whitespace-pre-wrap break-words " + (compactSpacing ? "leading-snug" : "leading-relaxed")}>{paintRanges(text, currentMarks.filter(m => m.partIndex === index), activePart === index ? active : undefined).map(piece => <span key={piece.start} data-active-sentence={piece.active ? "true" : undefined}
             className={(piece.marked ? "bg-yellow-200 text-slate-900 " : piece.active ? "bg-blue-200 text-slate-900 " : "") + (piece.active ? "underline decoration-blue-500 decoration-2 underline-offset-4" : "")}>{piece.text}</span>)}</div>
         </div>)}
         <section className="max-w-3xl mx-auto border-t pt-4 space-y-3">
