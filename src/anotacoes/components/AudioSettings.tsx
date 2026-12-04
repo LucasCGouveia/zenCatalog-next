@@ -45,7 +45,7 @@ export default function AudioSettings() {
         </select>
       </label>
       <p className="text-sm text-slate-500">{cloudEnabled ? "WaveNet usa uma API separada do Gemini e pode gerar cobranças além da franquia. A troca de modelo é manual." : "WaveNet está desabilitado até o administrador configurar a API, credenciais e faturamento do Google Cloud."}</p>
-      <p className="text-sm text-slate-500">O conteúdo será enviado ao Google apenas ao solicitar a conversão ou narração. A API utiliza a chave configurada no servidor e pode consumir sua cota ou gerar cobranças.</p>
+      <p className="text-sm text-slate-500">O conteúdo será enviado ao Google apenas ao solicitar a conversão ou narração. As APIs usam credenciais configuradas exclusivamente no servidor e podem consumir sua cota ou gerar cobranças.</p>
       <button disabled={loading || failed || saving || (model === WAVENET_MODEL && !cloudEnabled)} onClick={save}
         className="bg-blue-600 text-white rounded-xl px-5 py-3 font-bold disabled:opacity-50">
         {saving ? "Salvando..." : "Salvar áudio"}

@@ -4,6 +4,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "re
 import { Headphones, LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
 import type { Playback } from "../audio/review";
+import { WAVENET_MODEL } from "../audio/options";
 
 export type NoteAudioHandle = { playFrom: (index: number) => void };
 type Props = {
@@ -20,7 +21,7 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
   const [total, setTotal] = useState(partCount);
   const [chosenPart, setChosenPart] = useState(0);
   const [busy, setBusy] = useState(false);
-  type Failure = { index: number; message: string; status?: number; code?: string; requestId?: string; retryAt: number };
+  type Failure = { index: number; message: string; status?: number; code?: string; requestId?: string; model?: string; retryAt: number };
   const [failure, setFailure] = useState<Failure | null>(null);
   const [clock, setClock] = useState(0);
   const cooldown = useRef(0);
@@ -49,8 +50,11 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
 
   async function load(index: number) {
     if (pending.current || !Number.isInteger(index) || index < 0 || index >= total) return;
-    if (!cacheHas(index) && Date.now() < cooldown.current) return;
-    if (Date.now() >= cooldown.current) setFailure(null);
+    if (!cacheHas(index) && Date.now() < cooldown.current) {
+      toast.warning("Aguarde o tempo indicado no alerta antes de gerar outro trecho.");
+      return;
+    }
+    if (!cacheHas(index)) setFailure(null);
     setChosenPart(index);
     onStart?.();
     audio.current?.pause();
@@ -73,7 +77,7 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
       const response = await fetch("/api/anotacoes/audio", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ noteId, part: index, revision: revision.current || undefined }),
-        signal: controller.signal,
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(125000)]),
       });
       if (!response.ok) {
         const error = await response.json().catch(() => null);
@@ -82,7 +86,7 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
         const retryAt = seconds ? Date.now() + seconds * 1000 : 0;
         cooldown.current = Math.max(cooldown.current, retryAt);
         if (controller.signal.aborted) return;
-        const issue: Failure = { index, status, code: error?.code, message: typeof error?.error === "string" ? error.error : "Erro ao gerar áudio.", requestId: response.headers.get("X-Request-Id") || undefined, retryAt };
+        const issue: Failure = { index, status, code: error?.code, model: typeof error?.model === "string" ? error.model : undefined, message: typeof error?.error === "string" ? error.error : "Erro ao gerar áudio.", requestId: response.headers.get("X-Request-Id") || undefined, retryAt };
         setClock(Date.now());
         setFailure(issue);
         toast.error(issue.message);
@@ -100,7 +104,7 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
       onProgress?.({ part: index, fraction: 0 });
     } catch (error) {
       if (!controller.signal.aborted) {
-        const message = "Falha de conexão ao gerar áudio. Verifique a rede e tente novamente.";
+        const message = error instanceof Error && error.name === "TimeoutError" ? "O tempo limite para geração do áudio foi atingido. Tente novamente." : "Falha de conexão ao gerar áudio. Verifique a rede e tente novamente.";
         setFailure({ index, message, retryAt: 0 });
         toast.error(message);
         console.warn("note_audio.network_error", { part: index + 1 });
@@ -122,7 +126,7 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
         {failure.requestId && <p className="text-xs mt-1 break-all">Código de suporte: {failure.requestId}</p>}
         <div className="flex flex-wrap gap-3 items-center mt-2">
           <button disabled={busy || remaining > 0} onClick={() => load(failure.index)} className="rounded bg-amber-800 px-3 py-2 text-white font-semibold disabled:opacity-50">{remaining > 0 ? "Tentar novamente em " + remaining + "s" : "Tentar novamente"}</button>
-          {failure.status === 429 && <a href="https://aistudio.google.com/rate-limit" target="_blank" rel="noreferrer" className="underline">Limites do Gemini</a>}
+          {failure.status === 429 && <a href={failure.model === WAVENET_MODEL ? "https://console.cloud.google.com/apis/api/texttospeech.googleapis.com/quotas" : "https://aistudio.google.com/rate-limit"} target="_blank" rel="noreferrer" className="underline">Consultar limites do Google</a>}
         </div>
         <p className="mt-1 text-xs">Os áudios já gerados continuam disponíveis nesta sessão. Nenhum novo pedido automático é feito após uma falha.</p>
       </div>}

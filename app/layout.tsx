@@ -1,5 +1,6 @@
 import { NextAuthProvider } from "@/providers/NextAuthProvider";
 import "./globals.css";
+import { Toaster } from "sonner";
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -7,6 +8,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="bg-gray-950 text-white antialiased">
         <NextAuthProvider>
           {children}
+          <Toaster richColors position="top-right" />
         </NextAuthProvider>
       </body>
     </html>

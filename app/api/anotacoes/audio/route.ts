@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     log(status >= 500 ? "error" : "warn", "failed", { status, code, ...extra });
     const headers: Record<string,string> = { "Cache-Control": "no-store", "X-Request-Id": requestId };
     if (extra.retryAfterSeconds !== undefined && extra.retryAfterSeconds > 0) headers["Retry-After"] = String(extra.retryAfterSeconds);
-    return Response.json({ error: message, code, requestId, retryAfterSeconds: extra.retryAfterSeconds }, { status, headers });
+    return Response.json({ error: message, code, requestId, model, retryAfterSeconds: extra.retryAfterSeconds }, { status, headers });
   }
 
   try {
@@ -57,7 +57,7 @@ export async function POST(request: Request) {
       if (process.env.GOOGLE_CLOUD_TTS_ENABLED !== "true") return fail(503, "CONFIGURATION", "Google Cloud TTS não habilitado no servidor.");
       const project = process.env.GOOGLE_CLOUD_TTS_QUOTA_PROJECT;
       if (!project) return fail(503, "CONFIGURATION", "Projeto de cobrança Cloud TTS não configurado.");
-      let token: string | null;
+      let token: string | null | undefined;
       try {
         const { google } = await import("googleapis");
         const auth = new google.auth.GoogleAuth({ scopes: ["https://www.googleapis.com/auth/cloud-platform"] });
