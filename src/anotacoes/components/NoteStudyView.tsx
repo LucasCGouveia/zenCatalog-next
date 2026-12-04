@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import NoteAudioPlayer from "./NoteAudioPlayer";
+import NoteAudioPlayer, { type NoteAudioHandle } from "./NoteAudioPlayer";
 import { narrationText, splitNarration } from "../audio/narration";
 import { paintRanges, sentenceAt, type Playback, type TextRange } from "../audio/review";
 import { addReviewMark, getReviewMarks, removeReviewMark } from "../actions/reviewActions";
@@ -19,6 +19,15 @@ export default function NoteStudyView({ note, enabled, children }: { note: { id:
   const [selection, setSelection] = useState<Selection | null>(null);
   const [saving, setSaving] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
+  const player = useRef<NoteAudioHandle>(null);
+  const [audioBusy, setAudioBusy] = useState(false);
+  function playFrom(index: number) {
+    if (audioBusy) return;
+    setSelection(null);
+    window.getSelection()?.removeAllRanges();
+    setFollow(true);
+    player.current?.playFrom(index);
+  }
   const active = position ? sentenceAt(parts[position.part] || "", position.fraction) : undefined;
   const activePart = position?.part, activeStart = active?.start;
   useEffect(() => {
@@ -82,7 +91,7 @@ export default function NoteStudyView({ note, enabled, children }: { note: { id:
   const currentMarks = marks.filter(m => m.version === version);
   const currentTarget = active && activePart !== undefined && parts[activePart] && active.end > active.start ? { ...active, partIndex: activePart, quote: parts[activePart].slice(active.start, active.end) } : null;
   return <>
-    <NoteAudioPlayer noteId={note.id} onStart={() => setReading(true)} onProgress={setPosition} />
+    <NoteAudioPlayer ref={player} noteId={note.id} partCount={parts.length} onStart={() => setReading(true)} onProgress={setPosition} onBusyChange={setAudioBusy} />
     <div className="flex flex-wrap gap-2 items-center px-4 py-2 border-b border-slate-100 text-sm text-slate-700">
       <button onClick={() => {setReading(false); setSelection(null);}} aria-pressed={!reading} className="px-2 py-1 rounded hover:bg-slate-100">Markdown</button>
       <button onClick={() => setReading(true)} aria-pressed={reading} className="px-2 py-1 rounded hover:bg-blue-50">Leitura acompanhada</button>
@@ -99,7 +108,10 @@ export default function NoteStudyView({ note, enabled, children }: { note: { id:
       </div>
       <div ref={panel} className="flex-1 overflow-y-auto p-4 sm:p-8 space-y-5 text-slate-800">
         {parts.map((text,index) => <div key={index} className={"max-w-3xl mx-auto rounded-xl border p-4 " + (activePart === index ? "border-blue-400 bg-blue-50/40" : "border-slate-200")}>
-          <div className="text-xs font-semibold text-slate-500 mb-2 select-none">Trecho {index+1} de {parts.length}{activePart === index ? " · Trecho atual" : ""}</div>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2 select-none">
+            <span className="text-xs font-semibold text-slate-500">Trecho {index+1} de {parts.length}{activePart === index ? " · Trecho atual" : ""}</span>
+            <button disabled={audioBusy} onClick={() => playFrom(index)} aria-label={"Ouvir do trecho " + (index+1)} className="text-sm font-semibold text-blue-700 rounded-lg px-2 py-1 hover:bg-blue-100 disabled:opacity-40">▶ Ouvir daqui</button>
+          </div>
           <div data-part={index} className="whitespace-pre-wrap leading-relaxed break-words">{paintRanges(text, currentMarks.filter(m => m.partIndex === index), activePart === index ? active : undefined).map(piece => <span key={piece.start} data-active-sentence={piece.active ? "true" : undefined}
             className={(piece.marked ? "bg-yellow-200 text-slate-900 " : piece.active ? "bg-blue-200 text-slate-900 " : "") + (piece.active ? "underline decoration-blue-500 decoration-2 underline-offset-4" : "")}>{piece.text}</span>)}</div>
         </div>)}

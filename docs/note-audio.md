@@ -29,3 +29,7 @@ Documentação: https://ai.google.dev/gemini-api/docs/speech-generation
 ## Leitura acompanhada e revisão
 
 A leitura mostra os mesmos trechos enviados ao TTS. O trecho atual é exato; a frase destacada é uma estimativa proporcional ao tempo do áudio, não um alinhamento palavra por palavra. Markdown continua disponível. Selecione texto dentro de um trecho ou marque a frase atual. As marcações são persistidas separadamente, permanecem listadas após editar a nota e são identificadas como versão anterior. Não alteram o Markdown nem a revisão do áudio. A migration adicional cria NoteReviewMark. Testar seleção, rolagem, pausa, avanço, recarregamento, edição e isolamento entre usuários em DEV.
+
+## Começar por outro trecho
+
+Use o seletor no player ou o botão Ouvir daqui de qualquer trecho da leitura acompanhada. A primeira chamada pode começar em qualquer índice válido; as chamadas seguintes mantêm a revisão retornada pelo servidor. Não são gerados os áudios anteriores. A geração sequencial, cache em memória, volume e marcações permanecem disponíveis. Homologar início no trecho 6, avanço para 7, retorno a trecho não gerado, repetição do trecho atual e troca de nota durante geração.

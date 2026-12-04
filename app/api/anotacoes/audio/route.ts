@@ -25,7 +25,9 @@ export async function POST(request: Request) {
   });
   if (!note) return Response.json({ error: "Nota não encontrada." }, { status: 404 });
   const revision = note.updatedAt.toISOString();
-  if (body.part > 0 && body.revision !== revision || body.revision && body.revision !== revision) {
+  // A new playback session may start at any valid part. Once the client receives a
+  // revision, subsequent requests must still refer to that same saved note.
+  if (body.revision !== undefined && body.revision !== revision) {
     return Response.json({ error: "A nota foi alterada. Reabra a anotação para ouvir a versão atual." }, { status: 409 });
   }
   if (!note.content.trim()) return Response.json({ error: "A nota não contém texto." }, { status: 400 });
