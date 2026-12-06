@@ -10,7 +10,7 @@
 
 ## Comportamento
 
-A narração usa a Interactions API do Google Gemini, com áudio WAV em trechos de até 1000 caracteres para reduzir o tamanho das respostas. A próxima parte é gerada ao terminar a atual ou ao avançar. O áudio é reutilizado enquanto o player estiver montado, mas não é persistido em banco ou Drive. A conversão não sobrescreve o banco automaticamente. Limites: 30 mil caracteres para conversão, 60 mil para narração.
+A narração usa a Interactions API do Google Gemini, com áudio WAV em trechos de até 1000 caracteres para reduzir o tamanho das respostas. A próxima parte é gerada ao terminar a atual ou ao avançar. O áudio é reutilizado em memória enquanto o player estiver montado e em cache persistente PostgreSQL entre sessões (sujeito ao limite configurado); não é enviado ao Drive. A conversão não sobrescreve o banco automaticamente. Limites: 30 mil caracteres para conversão, 60 mil para narração.
 
 Os novos endpoints exigem sessão; o áudio só é gerado para notas pertencentes ao usuário. O modelo e a voz são validados no servidor. A chave nunca é enviada ao navegador. O provedor recebe o conteúdo e pode cobrar pelo uso. Em produção pública, configure cotas e limitação de requisições por usuário antes de liberar o recurso.
 
