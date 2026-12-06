@@ -5,6 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { narrationText, splitNarration } from "@/src/anotacoes/audio/narration";
 import { isAudioModel, isVoiceForModel, WAVENET_MODEL } from "@/src/anotacoes/audio/options";
 import { readQuota, audioRetrySeconds, type AudioErrorCode } from "@/src/anotacoes/audio/errors";
+import { audioCacheKey, isWav, NARRATION_STYLE } from "@/src/anotacoes/audio/cacheKey";
+import { readCachedAudio, claimAudio, releaseAudio, storeAudio } from "@/src/anotacoes/audio/persistentCache";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -16,6 +18,7 @@ export async function POST(request: Request) {
   const started = Date.now();
   let part: number | undefined;
   let model: string | undefined;
+  let lease: { noteId: string; cacheKey: string; leaseToken: string } | undefined;
   function log(level: "info" | "warn" | "error", event: string, data: Record<string, unknown> = {}) {
     console[level](JSON.stringify({ event: "note_audio." + event, requestId, part: part === undefined ? undefined : part + 1, model, durationMs: Date.now() - started, ...data }));
   }
@@ -34,7 +37,7 @@ export async function POST(request: Request) {
     part = body.part as number;
     const note = await prisma.note.findFirst({
       where: { id: body.noteId, folder: { userId: session.user.id } },
-      select: { title: true, content: true, updatedAt: true },
+      select: { id: true, title: true, content: true, updatedAt: true },
     });
     if (!note) return fail(404, "REQUEST_FAILED", "Nota não encontrada.");
     const revision = note.updatedAt.toISOString();
@@ -49,6 +52,31 @@ export async function POST(request: Request) {
     });
     if (!settings || !isAudioModel(settings.audioModel) || !isVoiceForModel(settings.audioModel, settings.audioVoice)) return fail(400, "CONFIGURATION", "Revise o modelo e a voz em Configurações.");
     model = settings.audioModel;
+    const address = { noteId: note.id, cacheKey: audioCacheKey(text, model, settings.audioVoice) };
+    function respond(audio: Uint8Array, cache: "HIT" | "SAVED" | "UNSAVED") {
+      return new Response(new Uint8Array(audio), { headers: {
+        "Content-Type": "audio/wav", "Cache-Control": "private, no-store",
+        "X-Audio-Parts": String(parts.length), "X-Note-Revision": revision,
+        "X-Request-Id": requestId, "X-Audio-Cache": cache,
+      } });
+    }
+    const cached = await readCachedAudio(address);
+    if (cached) {
+      log("info", "cache_hit", { bytes: cached.byteLength });
+      return respond(cached, "HIT");
+    }
+    if (body.cacheOnly === true) return fail(404, "CACHE_MISS", "Este trecho ainda não tem áudio salvo.");
+    const candidate = { ...address, leaseToken: requestId };
+    if (!await claimAudio(candidate)) {
+      const ready = await readCachedAudio(address);
+      if (ready) {
+        log("info", "cache_hit", { bytes: ready.byteLength });
+        return respond(ready, "HIT");
+      }
+      return fail(409, "GENERATION_IN_PROGRESS", "Este trecho está sendo gerado em outra sessão. Tente novamente em instantes.", { retryAfterSeconds: 5 });
+    }
+    lease = candidate;
+    log("info", "cache_miss");
     const cloud = model === WAVENET_MODEL;
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(100000)]);
     let upstream: Response;
@@ -80,7 +108,7 @@ export async function POST(request: Request) {
         body: JSON.stringify({
           model, input: [{ type: "user_input", content: [{
             type: "text", text,
-            annotations: [{ type: "speech_metadata", style: "Natural, calm, clear educational narration in Brazilian Portuguese" }],
+            annotations: [{ type: "speech_metadata", style: NARRATION_STYLE }],
           }] }],
           response_format: { type: "audio" },
           generation_config: { speech_config: [{ voice: settings.audioVoice }] },
@@ -103,12 +131,17 @@ export async function POST(request: Request) {
     const data: unknown = cloud ? result.audioContent : interaction.steps?.filter(step => step.type === "model_output").flatMap(step => step.content || []).filter(p => p.type === "audio" && p.data).pop()?.data;
     if (typeof data !== "string" || (!cloud && interaction.status && interaction.status !== "completed")) return fail(502, "INVALID_AUDIO", "Áudio incompleto ou indisponível.");
     const wav = Buffer.from(data, "base64");
-    if (wav.length <= 44 || wav.toString("ascii", 0, 4) !== "RIFF" || wav.toString("ascii", 8, 12) !== "WAVE") return fail(502, "INVALID_AUDIO", "Formato de áudio inesperado.");
-    log("info", "completed", { bytes: wav.length, total: parts.length });
-    return new Response(new Uint8Array(wav), { headers: { "Content-Type": "audio/wav", "Cache-Control": "private, no-store", "X-Audio-Parts": String(parts.length), "X-Note-Revision": revision, "X-Request-Id": requestId } });
+    if (!isWav(wav)) return fail(502, "INVALID_AUDIO", "Formato de áudio inesperado.");
+    let saved = false;
+    try { saved = await storeAudio(candidate, session.user.id, wav); }
+    catch { log("warn", "cache_write_failed"); }
+    log("info", "completed", { bytes: wav.length, total: parts.length, cacheSaved: saved });
+    return respond(wav, saved ? "SAVED" : "UNSAVED");
   } catch (error) {
     if (request.signal.aborted) return fail(499, "REQUEST_FAILED", "Solicitação cancelada.");
     if (error instanceof Error && error.name === "TimeoutError") return fail(504, "TIMEOUT", "O Google demorou demais para gerar o áudio. Tente novamente.");
     return fail(502, "REQUEST_FAILED", "Falha ao gerar áudio. Tente novamente.");
+  } finally {
+    if (lease) await releaseAudio(lease).catch(() => log("warn", "cache_release_failed"));
   }
 }

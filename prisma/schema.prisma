@@ -185,6 +185,7 @@ model Note {
   folderId    String
   folder      Folder       @relation(fields: [folderId], references: [id], onDelete: Cascade)
   reviewMarks NoteReviewMark[]
+  audioCache  NoteAudioCache[]
   agendaCards AgendaCard[]
   position    Int          @default(0)
   createdAt   DateTime     @default(now())
@@ -301,4 +302,19 @@ model NoteReviewMark {
   createdAt  DateTime @default(now())
   @@index([noteId])
   @@unique([noteId, version, partIndex, start, end])
+}
+
+model NoteAudioCache {
+  id            String   @id @default(cuid())
+  noteId        String
+  note          Note     @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  cacheKey      String
+  audio         Bytes?
+  sizeBytes     Int      @default(0)
+  leaseToken    String?
+  leaseUntil    DateTime?
+  createdAt     DateTime @default(now())
+  lastAccessedAt DateTime @default(now())
+  @@unique([noteId, cacheKey])
+  @@index([noteId, lastAccessedAt])
 }

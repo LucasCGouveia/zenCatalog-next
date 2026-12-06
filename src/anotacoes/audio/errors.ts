@@ -1,4 +1,4 @@
-export type AudioErrorCode = "RATE_LIMIT" | "DAILY_QUOTA" | "PROVIDER_UNAVAILABLE" | "PROVIDER_REJECTED" | "CONFIGURATION" | "TIMEOUT" | "INVALID_AUDIO" | "REQUEST_FAILED";
+export type AudioErrorCode = "RATE_LIMIT" | "DAILY_QUOTA" | "PROVIDER_UNAVAILABLE" | "PROVIDER_REJECTED" | "CONFIGURATION" | "TIMEOUT" | "INVALID_AUDIO" | "REQUEST_FAILED" | "CACHE_MISS" | "GENERATION_IN_PROGRESS";
 export type QuotaInfo = { daily: boolean; retryAfterSeconds?: number; quotaMetrics: string[] };
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};

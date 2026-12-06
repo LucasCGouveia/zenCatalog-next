@@ -21,6 +21,8 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
   const [total, setTotal] = useState(partCount);
   const [chosenPart, setChosenPart] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [cacheState, setCacheState] = useState<"HIT" | "SAVED" | "UNSAVED" | "MEMORY" | null>(null);
+  const cacheOrigins = useRef(new Map<number, "HIT" | "SAVED" | "UNSAVED">());
   type Failure = { index: number; message: string; status?: number; code?: string; requestId?: string; model?: string; retryAt: number };
   const [failure, setFailure] = useState<Failure | null>(null);
   const [clock, setClock] = useState(0);
@@ -50,16 +52,14 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
 
   async function load(index: number) {
     if (pending.current || !Number.isInteger(index) || index < 0 || index >= total) return;
-    if (!cacheHas(index) && Date.now() < cooldown.current) {
-      toast.warning("Aguarde o tempo indicado no alerta antes de gerar outro trecho.");
-      return;
-    }
-    if (!cacheHas(index)) setFailure(null);
+    const cacheOnly = Date.now() < cooldown.current;
+    if (!cacheHas(index) && !cacheOnly) setFailure(null);
     setChosenPart(index);
     onStart?.();
     audio.current?.pause();
     const cached = cache.current.get(index);
     if (cached) {
+      setCacheState(cacheOrigins.current.get(index) === "UNSAVED" ? "UNSAVED" : "MEMORY");
       setPart(index);
       setSource(cached);
       if (source === cached && audio.current) {
@@ -76,11 +76,15 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
     try {
       const response = await fetch("/api/anotacoes/audio", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ noteId, part: index, revision: revision.current || undefined }),
+        body: JSON.stringify({ noteId, part: index, revision: revision.current || undefined, cacheOnly }),
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(125000)]),
       });
       if (!response.ok) {
         const error = await response.json().catch(() => null);
+        if (cacheOnly && error?.code === "CACHE_MISS") {
+          toast.warning("Este trecho ainda não está salvo. Aguarde o prazo indicado para gerar.");
+          return;
+        }
         const status = response.status;
         const seconds = typeof error?.retryAfterSeconds === "number" && Number.isFinite(error.retryAfterSeconds) ? Math.max(0, error.retryAfterSeconds) : status === 429 && error?.code !== "DAILY_QUOTA" ? 60 : 0;
         const retryAt = seconds ? Date.now() + seconds * 1000 : 0;
@@ -97,6 +101,11 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
       if (controller.signal.aborted) return;
       const url = URL.createObjectURL(blob);
       cache.current.set(index, url);
+      const header = response.headers.get("X-Audio-Cache");
+      const origin = header === "HIT" || header === "SAVED" ? header : "UNSAVED";
+      cacheOrigins.current.set(index, origin);
+      setCacheState(origin);
+      if (origin === "UNSAVED") toast.warning("Áudio disponível nesta sessão, mas não foi salvo no cache permanente.");
       revision.current = response.headers.get("X-Note-Revision") || "";
       setTotal(Number(response.headers.get("X-Audio-Parts")) || 1);
       setPart(index);
@@ -128,7 +137,7 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
           <button disabled={busy || remaining > 0} onClick={() => load(failure.index)} className="rounded bg-amber-800 px-3 py-2 text-white font-semibold disabled:opacity-50">{remaining > 0 ? "Tentar novamente em " + remaining + "s" : "Tentar novamente"}</button>
           {failure.status === 429 && <a href={failure.model === WAVENET_MODEL ? "https://console.cloud.google.com/apis/api/texttospeech.googleapis.com/quotas" : "https://aistudio.google.com/rate-limit"} target="_blank" rel="noreferrer" className="underline">Consultar limites do Google</a>}
         </div>
-        <p className="mt-1 text-xs">Os áudios já gerados continuam disponíveis nesta sessão. Nenhum novo pedido automático é feito após uma falha.</p>
+        <p className="mt-1 text-xs">Os áudios salvos podem ser reutilizados sem chamar o Google. Nenhuma nova geração automática é feita após uma falha.</p>
       </div>}
       {total > 1 && <div className="flex flex-wrap items-center gap-2 mb-2 text-sm">
         <label className="flex items-center gap-2">Começar pelo trecho
@@ -148,6 +157,7 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <span className="font-semibold">Trecho {part + 1} de {total}</span>
+            {cacheState && <span className={cacheState === "UNSAVED" ? "text-amber-700 text-xs" : "text-emerald-700 text-xs"}>{cacheState === "SAVED" ? "Áudio gerado e salvo" : cacheState === "UNSAVED" ? "Áudio não salvo · apenas nesta sessão" : "Áudio reaproveitado · sem nova geração"}</span>}
             <button disabled={busy || part === 0} onClick={() => load(part - 1)} className="disabled:opacity-40 text-blue-700">Anterior</button>
             <button disabled={busy || part + 1 >= total} onClick={() => load(part + 1)} className="disabled:opacity-40 text-blue-700">Próximo</button>
             {busy && <span role="status">Gerando trecho {chosenPart + 1}...</span>}
@@ -157,7 +167,7 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
             className="w-full"
             onPlay={e => { const a = e.currentTarget; onStart?.(); onProgress?.({ part, fraction: a.duration > 0 ? a.currentTime / a.duration : 0 }); }}
             onTimeUpdate={e => { const a = e.currentTarget; if (a.duration > 0 && Number.isFinite(a.duration)) onProgress?.({ part, fraction: a.currentTime / a.duration }); }}
-            onError={() => { if (source && !busy) { cache.current.delete(part); URL.revokeObjectURL(source); setFailure({ index: part, message: "O navegador não conseguiu reproduzir este áudio.", retryAt: 0 }); } }}
+            onError={() => { if (source && !busy) { cache.current.delete(part); cacheOrigins.current.delete(part); URL.revokeObjectURL(source); setFailure({ index: part, message: "O navegador não conseguiu reproduzir este áudio.", retryAt: 0 }); } }}
             onEnded={() => { if (part + 1 < total && (!failure || cacheHas(part + 1))) void load(part + 1); }} />
         </div>
       )}
