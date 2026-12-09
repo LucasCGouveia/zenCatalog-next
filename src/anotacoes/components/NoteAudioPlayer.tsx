@@ -128,8 +128,8 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
   }
   useImperativeHandle(ref, () => ({ playFrom: index => { void load(index); } }));
   return (
-    <div className="border-b border-slate-100 bg-blue-50/40 px-4 py-3 text-slate-700">
-      {failure && <div role="alert" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+    <div className="shrink-0 border-b border-slate-100 bg-blue-50/40 px-3 py-1.5 text-slate-700">
+      {failure && <div role="alert" className="mb-2 max-h-40 overflow-y-auto rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950">
         <p className="font-bold">Reprodução interrompida no trecho {failure.index + 1}{failure.status ? " · HTTP " + failure.status : ""}</p>
         <p className="mt-1">{failure.message}</p>
         {failure.requestId && <p className="text-xs mt-1 break-all">Código de suporte: {failure.requestId}</p>}
@@ -139,38 +139,37 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
         </div>
         <p className="mt-1 text-xs">Os áudios salvos podem ser reutilizados sem chamar o Google. Nenhuma nova geração automática é feita após uma falha.</p>
       </div>}
-      {total > 1 && <div className="flex flex-wrap items-center gap-2 mb-2 text-sm">
-        <label className="flex items-center gap-2">Começar pelo trecho
-          <select aria-label="Começar pelo trecho" disabled={busy} value={chosenPart} onChange={e => setChosenPart(Number(e.target.value))} className="border border-slate-200 bg-white rounded-lg px-2 py-1.5">
-            {Array.from({ length: total }, (_, i) => <option key={i} value={i}>{i + 1} de {total}</option>)}
-          </select>
-        </label>
-        {source && <button disabled={busy} onClick={() => load(chosenPart)} className="text-blue-700 font-semibold rounded px-2 py-1 hover:bg-blue-100 disabled:opacity-50">Ouvir daqui</button>}
-      </div>}
-      {!source ? (
-        <button disabled={busy} onClick={() => load(chosenPart)}
-          className="flex items-center gap-2 rounded-lg px-3 py-2 text-blue-700 font-semibold hover:bg-blue-100 disabled:opacity-60">
-          {busy ? <LoaderCircle className="animate-spin" size={18} /> : <Headphones size={18} />}
-          {busy ? "Gerando áudio..." : chosenPart > 0 ? "Ouvir do trecho " + (chosenPart + 1) : "Ouvir anotação"}
-        </button>
-      ) : (
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-3 text-sm">
-            <span className="font-semibold">Trecho {part + 1} de {total}</span>
-            {cacheState && <span className={cacheState === "UNSAVED" ? "text-amber-700 text-xs" : "text-emerald-700 text-xs"}>{cacheState === "SAVED" ? "Áudio gerado e salvo" : cacheState === "UNSAVED" ? "Áudio não salvo · apenas nesta sessão" : "Áudio reaproveitado · sem nova geração"}</span>}
-            <button disabled={busy || part === 0} onClick={() => load(part - 1)} className="disabled:opacity-40 text-blue-700">Anterior</button>
-            <button disabled={busy || part + 1 >= total} onClick={() => load(part + 1)} className="disabled:opacity-40 text-blue-700">Próximo</button>
-            {busy && <span role="status">Gerando trecho {chosenPart + 1}...</span>}
-          </div>
+      <div className="flex flex-col gap-1.5 xl:flex-row xl:items-center">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs shrink-0">
+          {total > 1 && <label className="flex items-center gap-1.5 whitespace-nowrap">Trecho
+            <select aria-label="Começar pelo trecho" disabled={busy} value={chosenPart} onChange={e => setChosenPart(Number(e.target.value))} className="border border-slate-200 bg-white rounded-md px-2 py-1">
+              {Array.from({ length: total }, (_, i) => <option key={i} value={i}>{i + 1} de {total}</option>)}
+            </select>
+          </label>}
+          {!source ? (
+            <button disabled={busy} onClick={() => load(chosenPart)} className="flex items-center gap-1.5 rounded-md px-2 py-1.5 font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-60">
+              {busy ? <LoaderCircle className="animate-spin" size={16} /> : <Headphones size={16} />}
+              {busy ? "Gerando áudio..." : chosenPart > 0 ? "Ouvir do trecho " + (chosenPart + 1) : "Ouvir anotação"}
+            </button>
+          ) : <>
+            <button disabled={busy} onClick={() => load(chosenPart)} className="rounded-md px-2 py-1.5 font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50">Ouvir daqui</button>
+            <button title="Trecho anterior" disabled={busy || part === 0} onClick={() => load(part - 1)} className="rounded-md px-1.5 py-1 text-blue-700 hover:bg-blue-100 disabled:opacity-40">Anterior</button>
+            <button title="Próximo trecho" disabled={busy || part + 1 >= total} onClick={() => load(part + 1)} className="rounded-md px-1.5 py-1 text-blue-700 hover:bg-blue-100 disabled:opacity-40">Próximo</button>
+            <span className="font-medium tabular-nums whitespace-nowrap" aria-live="polite">{part + 1}/{total}</span>
+            {cacheState && <span title={cacheState === "SAVED" ? "Áudio gerado e salvo" : cacheState === "UNSAVED" ? "Áudio não salvo · apenas nesta sessão" : "Áudio reaproveitado · sem nova geração"} className={cacheState === "UNSAVED" ? "text-amber-700 whitespace-nowrap" : "text-emerald-700 whitespace-nowrap"}>{cacheState === "SAVED" ? "Salvo" : cacheState === "UNSAVED" ? "Não salvo" : "Reaproveitado"}</span>}
+            {busy && <span role="status">Carregando {chosenPart + 1}...</span>}
+          </>}
+        </div>
+        {source && <div className="min-w-0 w-full flex-1">
           {/* Preserve the media element across parts so volume and mute are not reset. */}
           <audio ref={audio} src={source} controls autoPlay preload="metadata"
-            className="w-full"
+            className="block h-9 w-full"
             onPlay={e => { const a = e.currentTarget; onStart?.(); onProgress?.({ part, fraction: a.duration > 0 ? a.currentTime / a.duration : 0 }); }}
             onTimeUpdate={e => { const a = e.currentTarget; if (a.duration > 0 && Number.isFinite(a.duration)) onProgress?.({ part, fraction: a.currentTime / a.duration }); }}
             onError={() => { if (source && !busy) { cache.current.delete(part); cacheOrigins.current.delete(part); URL.revokeObjectURL(source); setFailure({ index: part, message: "O navegador não conseguiu reproduzir este áudio.", retryAt: 0 }); } }}
             onEnded={() => { if (part + 1 < total && (!failure || cacheHas(part + 1))) void load(part + 1); }} />
-        </div>
-      )}
+        </div>}
+      </div>
     </div>
   );
 });

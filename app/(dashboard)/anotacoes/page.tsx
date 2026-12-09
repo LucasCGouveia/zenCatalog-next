@@ -714,8 +714,8 @@ export default function AnotacoesPage() {
           </div>
         ) : (
           <>
-            <header className="z-10 flex flex-col gap-2 border-b border-slate-100 bg-white p-2.5 sm:p-4 lg:flex-row lg:items-center lg:gap-4 lg:p-5">
-              <div className="flex min-w-0 items-center gap-2">
+            <header className={`z-10 shrink-0 flex flex-col gap-1.5 border-b border-slate-100 bg-white lg:flex-row lg:items-center lg:gap-3 ${isPreview ? "px-3 py-2 sm:px-4" : "p-2.5 sm:p-4 lg:p-5"}`}>
+              <div className="flex min-w-0 flex-1 items-center gap-2">
                 {!isPresenting && (
                   <button
                     onClick={() => setIsSidebarOpen((value) => !value)}
@@ -737,7 +737,8 @@ export default function AnotacoesPage() {
                   onChange={(event) => setEditorTitle(event.target.value)}
                   placeholder="Título da aula..."
                   readOnly={isPresenting}
-                  className="min-w-0 flex-1 bg-transparent text-lg font-bold text-slate-800 outline-none placeholder:text-slate-300 sm:text-2xl"
+                  className={`min-w-0 flex-1 bg-transparent font-bold text-slate-800 outline-none placeholder:text-slate-300 ${isPreview ? "text-base sm:text-xl" : "text-lg sm:text-2xl"}`}
+                  title={editorTitle}
                 />
               </div>
 
@@ -838,7 +839,7 @@ export default function AnotacoesPage() {
                 )}
               </div>
             )}
-            {!isPresenting && <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-slate-100 px-4 py-2 text-xs text-slate-600">
+            {!isPresenting && (!isPreview || selectedNote.id === "new" || dirty || !editorContent.trim()) && <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-slate-100 px-4 py-2 text-xs text-slate-600">
               {!isPreview && <label className="flex items-center gap-2 cursor-pointer" title="Ajusta o texto à largura da tela, sem modificar o Markdown">
                 <input type="checkbox" checked={editorWrap} onChange={e => setEditorWrap(e.target.checked)} /> Quebra visual automática
               </label>}
@@ -850,10 +851,10 @@ export default function AnotacoesPage() {
             {isPreview && dirty && <p className="px-4 py-2 text-sm text-slate-500">Salve as alterações para ouvir esta versão.</p>}
 
             {isPreview ? (
-              <NoteStudyView key={JSON.stringify([selectedNote.id, editorTitle, editorContent])} note={selectedNote} compactSpacing={compactSpacing} enabled={selectedNote.id !== "new" && !dirty && !!editorContent.trim()}>
-              <div className="custom-scrollbar w-full flex-1 overflow-y-auto overscroll-contain bg-slate-50/30 px-4 py-5 sm:p-8">
+              <NoteStudyView key={JSON.stringify([selectedNote.id, editorTitle, editorContent])} note={selectedNote} compactSpacing={compactSpacing} onCompactSpacingChange={setCompactSpacing} readingSize={readingSize} enabled={selectedNote.id !== "new" && !dirty && !!editorContent.trim()}>
+              <div className="custom-scrollbar min-h-0 w-full flex-1 overflow-y-auto overscroll-contain bg-slate-50/30 px-3 py-3 sm:px-6">
                 <article
-                  className="mx-auto max-w-4xl break-words pb-[max(2rem,env(safe-area-inset-bottom))] text-slate-700"
+                  className="mx-auto w-full max-w-7xl break-words pb-[max(2rem,env(safe-area-inset-bottom))] text-slate-700"
                   style={{ fontSize: `${readingSize}px` }}
                 >
                   <ReactMarkdown

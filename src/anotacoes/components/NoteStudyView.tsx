@@ -9,7 +9,7 @@ import { addReviewMark, getReviewMarks, removeReviewMark } from "../actions/revi
 type Mark = Awaited<ReturnType<typeof getReviewMarks>>["marks"][number];
 type Selection = TextRange & { partIndex: number; quote: string };
 
-export default function NoteStudyView({ note, enabled, compactSpacing = false, children }: { note: { id: string; title: string; content: string }; enabled: boolean; compactSpacing?: boolean; children: ReactNode }) {
+export default function NoteStudyView({ note, enabled, compactSpacing = false, onCompactSpacingChange, readingSize = 18, children }: { note: { id: string; title: string; content: string }; enabled: boolean; compactSpacing?: boolean; onCompactSpacingChange?: (value: boolean) => void; readingSize?: number; children: ReactNode }) {
   const parts = useMemo(() => splitNarration(narrationText(note.title, note.content)), [note.title, note.content]);
   const [reading, setReading] = useState(false);
   const [position, setPosition] = useState<Playback | null>(null);
@@ -19,6 +19,14 @@ export default function NoteStudyView({ note, enabled, compactSpacing = false, c
   const [selection, setSelection] = useState<Selection | null>(null);
   const [saving, setSaving] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
+  const reviews = useRef<HTMLElement>(null);
+  const [jumpToReviews, setJumpToReviews] = useState(false);
+  useEffect(() => {
+    if (reading && jumpToReviews) {
+      reviews.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+      setJumpToReviews(false);
+    }
+  }, [reading, jumpToReviews]);
   const player = useRef<NoteAudioHandle>(null);
   const [audioBusy, setAudioBusy] = useState(false);
   function playFrom(index: number) {
@@ -92,30 +100,35 @@ export default function NoteStudyView({ note, enabled, compactSpacing = false, c
   const currentTarget = active && activePart !== undefined && parts[activePart] && active.end > active.start ? { ...active, partIndex: activePart, quote: parts[activePart].slice(active.start, active.end) } : null;
   return <>
     <NoteAudioPlayer ref={player} noteId={note.id} partCount={parts.length} onStart={() => setReading(true)} onProgress={setPosition} onBusyChange={setAudioBusy} />
-    <div className="flex flex-wrap gap-2 items-center px-4 py-2 border-b border-slate-100 text-sm text-slate-700">
-      <button onClick={() => {setReading(false); setSelection(null);}} aria-pressed={!reading} className="px-2 py-1 rounded hover:bg-slate-100">Markdown</button>
-      <button onClick={() => setReading(true)} aria-pressed={reading} className="px-2 py-1 rounded hover:bg-blue-50">Leitura acompanhada</button>
-      <button onClick={() => setReading(true)} className="px-2 py-1 text-amber-800">Revisões ({marks.length})</button>
+    <div className="shrink-0 border-b border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="inline-flex items-center gap-0.5 rounded-lg bg-slate-100 p-0.5" role="group" aria-label="Modo de leitura">
+          <button onClick={() => {setReading(false); setSelection(null);}} aria-pressed={!reading} className={"rounded-md px-2.5 py-1.5 font-medium " + (!reading ? "bg-white shadow-sm text-blue-700" : "hover:bg-white/70")}>Markdown</button>
+          <button onClick={() => setReading(true)} aria-pressed={reading} className={"rounded-md px-2.5 py-1.5 font-medium " + (reading ? "bg-white shadow-sm text-blue-700" : "hover:bg-white/70")}>Leitura acompanhada</button>
+        </div>
+        <button onClick={() => {setFollow(false); setReading(true); setJumpToReviews(true);}} className="rounded px-2 py-1.5 font-medium text-amber-800 hover:bg-amber-50">Revisões ({marks.length})</button>
+        {reading && <>
+          <button title="Marcar o texto selecionado em um único trecho" onMouseDown={e => e.preventDefault()} disabled={!version || !selection || saving} onClick={() => mark(selection)} className="rounded bg-yellow-200 px-2.5 py-1.5 font-medium text-yellow-950 disabled:opacity-40">Marcar seleção</button>
+          <button title="Marcar a frase estimada pelo tempo do áudio" disabled={!version || !currentTarget || saving} onClick={() => mark(currentTarget)} className="rounded bg-yellow-100 px-2.5 py-1.5 font-medium text-yellow-950 disabled:opacity-40">Marcar frase</button>
+          <label className="flex items-center gap-1.5 whitespace-nowrap"><input type="checkbox" checked={follow} onChange={e => {setFollow(e.target.checked); if(e.target.checked) {setSelection(null); window.getSelection()?.removeAllRanges();}}} /> Seguir leitura</label>
+          {selection && <button onClick={() => {setSelection(null); window.getSelection()?.removeAllRanges();}} className="text-blue-700">Limpar seleção</button>}
+        </>}
+        {onCompactSpacingChange && <label className="flex items-center gap-1.5 whitespace-nowrap" title="Reduz o espaçamento visual sem modificar a anotação"><input type="checkbox" checked={compactSpacing} onChange={e => onCompactSpacingChange(e.target.checked)} /> Espaçamento compacto</label>}
+        {reading && <span className="ml-auto flex items-center gap-2 text-[11px] text-slate-500" title="Azul: frase estimada pelo tempo do áudio. Amarelo: revisão salva."><span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-blue-300"/>Leitura estimada</span><span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-yellow-300"/>Revisão</span></span>}
+      </div>
+      {reading && selection && <p className="mt-1 truncate text-slate-600" title={selection.quote}>Selecionado: {selection.quote}</p>}
     </div>
     {reading ? <>
-      <div className="border-b border-slate-100 p-3 flex flex-wrap items-center gap-2 text-sm text-slate-700">
-        <button onMouseDown={e => e.preventDefault()} disabled={!version || !selection || saving} onClick={() => mark(selection)} className="bg-yellow-200 text-yellow-950 rounded px-3 py-2 disabled:opacity-40">Marcar seleção</button>
-        <button disabled={!version || !currentTarget || saving} onClick={() => mark(currentTarget)} className="bg-yellow-100 text-yellow-950 rounded px-3 py-2 disabled:opacity-40">Marcar frase atual</button>
-        <label className="flex items-center gap-1"><input type="checkbox" checked={follow} onChange={e => {setFollow(e.target.checked); if(e.target.checked) {setSelection(null); window.getSelection()?.removeAllRanges();}}} /> Acompanhar rolagem</label>
-        {selection && <button onClick={() => {setSelection(null); window.getSelection()?.removeAllRanges();}} className="text-blue-700">Limpar seleção</button>}
-        <p className="w-full text-xs text-slate-500">Azul: frase estimada pelo tempo do áudio. Amarelo: revisão salva. Selecione texto dentro de um único trecho.</p>
-        {selection && <p className="w-full text-xs text-slate-700 truncate">Selecionado: {selection.quote}</p>}
-      </div>
-      <div ref={panel} className={"min-h-0 flex-1 overflow-y-auto p-4 sm:p-8 text-slate-800 " + (compactSpacing ? "space-y-2" : "space-y-5")}>
-        {parts.map((text,index) => <div key={index} className={"max-w-3xl mx-auto rounded-xl border p-4 " + (activePart === index ? "border-blue-400 bg-blue-50/40" : "border-slate-200")}>
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2 select-none">
+      <div ref={panel} className={"min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2 sm:px-5 text-slate-800 " + (compactSpacing ? "space-y-2" : "space-y-3")} style={{ fontSize: readingSize }}>
+        {parts.map((text,index) => <div key={index} className={"mx-auto w-full max-w-7xl rounded-lg border px-3 py-2 sm:px-5 sm:py-3 " + (activePart === index ? "border-blue-400 bg-blue-50/40" : "border-slate-200")}>
+          <div className="flex flex-wrap items-center justify-between gap-1 mb-1 select-none">
             <span className="text-xs font-semibold text-slate-500">Trecho {index+1} de {parts.length}{activePart === index ? " · Trecho atual" : ""}</span>
             <button disabled={audioBusy} onClick={() => playFrom(index)} aria-label={"Ouvir do trecho " + (index+1)} className="text-sm font-semibold text-blue-700 rounded-lg px-2 py-1 hover:bg-blue-100 disabled:opacity-40">▶ Ouvir daqui</button>
           </div>
-          <div data-part={index} className={"whitespace-pre-wrap break-words " + (compactSpacing ? "leading-snug" : "leading-relaxed")}>{paintRanges(text, currentMarks.filter(m => m.partIndex === index), activePart === index ? active : undefined).map(piece => <span key={piece.start} data-active-sentence={piece.active ? "true" : undefined}
+          <div data-part={index} className="whitespace-pre-wrap break-words" style={{ lineHeight: compactSpacing ? 1.35 : 1.55 }}>{paintRanges(text, currentMarks.filter(m => m.partIndex === index), activePart === index ? active : undefined).map(piece => <span key={piece.start} data-active-sentence={piece.active ? "true" : undefined}
             className={(piece.marked ? "bg-yellow-200 text-slate-900 " : piece.active ? "bg-blue-200 text-slate-900 " : "") + (piece.active ? "underline decoration-blue-500 decoration-2 underline-offset-4" : "")}>{piece.text}</span>)}</div>
         </div>)}
-        <section className="max-w-3xl mx-auto border-t pt-4 space-y-3">
+        <section ref={reviews} className="mx-auto w-full max-w-7xl border-t pt-3 space-y-3">
           <h3 className="font-bold">Marcações para revisar ({marks.length})</h3>
           {!marks.length && <p className="text-sm text-slate-500">Nenhuma marcação ainda.</p>}
           {marks.map(m => <div key={m.id} className="flex items-start gap-2 bg-yellow-50 rounded-lg p-3">
