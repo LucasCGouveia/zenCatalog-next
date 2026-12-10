@@ -186,6 +186,7 @@ model Note {
   folder      Folder       @relation(fields: [folderId], references: [id], onDelete: Cascade)
   reviewMarks NoteReviewMark[]
   audioCache  NoteAudioCache[]
+  narrationPlan Json?
   agendaCards AgendaCard[]
   position    Int          @default(0)
   createdAt   DateTime     @default(now())

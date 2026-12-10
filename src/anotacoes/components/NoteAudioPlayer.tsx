@@ -7,21 +7,22 @@ import type { Playback } from "../audio/review";
 import type { NarrationMode } from "../audio/narration";
 import { WAVENET_MODEL } from "../audio/options";
 
-export type NoteAudioHandle = { playFrom: (index: number) => void };
+export type NoteAudioHandle = { playFrom: (index: number) => void; pause: () => void };
 type Props = {
   noteId: string;
   partCount: number;
   mode?: NarrationMode;
+  initialPart?: number;
   onStart?: () => void;
   onProgress?: (position: Playback) => void;
   onBusyChange?: (busy: boolean) => void;
 };
 
-const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPlayer({ noteId, partCount, mode = "classic", onStart, onProgress, onBusyChange }, ref) {
+const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPlayer({ noteId, partCount, mode = "classic", initialPart = 0, onStart, onProgress, onBusyChange }, ref) {
   const [source, setSource] = useState("");
   const [part, setPart] = useState(0);
   const [total, setTotal] = useState(partCount);
-  const [chosenPart, setChosenPart] = useState(0);
+  const [chosenPart, setChosenPart] = useState(Math.min(initialPart,Math.max(0,partCount-1)));
   const [busy, setBusy] = useState(false);
   const [cacheState, setCacheState] = useState<"HIT" | "SAVED" | "UNSAVED" | "MEMORY" | null>(null);
   const cacheOrigins = useRef(new Map<number, "HIT" | "SAVED" | "UNSAVED">());
@@ -128,7 +129,7 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
       }
     }
   }
-  useImperativeHandle(ref, () => ({ playFrom: index => { void load(index); } }));
+  useImperativeHandle(ref, () => ({ playFrom: index => { void load(index); }, pause: () => audio.current?.pause() }));
   return (
     <div className="shrink-0 border-b border-slate-100 bg-blue-50/40 px-3 py-1.5 text-slate-700">
       {failure && <div role="alert" className="mb-2 max-h-40 overflow-y-auto rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950">

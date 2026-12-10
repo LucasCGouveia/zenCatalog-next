@@ -49,7 +49,7 @@ import {
   updateNote,
 } from "@/src/anotacoes/actions/anotacoesActions";
 
-type NoteType = { id: string; title: string; content: string; folderId: string; position: number };
+type NoteType = { id: string; title: string; content: string; folderId: string; position: number; narrationPlan?: unknown };
 type FolderType = { id: string; name: string; notes: NoteType[] };
 
 function NoteButton({
@@ -349,7 +349,7 @@ export default function AnotacoesPage() {
         savedId = created.id;
         toast.success("Nota criada!");
       } else if (selectedNote?.id) {
-        await updateNote(selectedNote.id, editorTitle, editorContent);
+        await updateNote(selectedNote.id, editorTitle, editorContent, {title:selectedNote.title,content:selectedNote.content});
         toast.success("Nota atualizada!");
       }
 
@@ -851,7 +851,11 @@ export default function AnotacoesPage() {
             {isPreview && dirty && <p className="px-4 py-2 text-sm text-slate-500">Salve as alterações para ouvir esta versão.</p>}
 
             {isPreview ? (
-              <NoteStudyView key={JSON.stringify([selectedNote.id, editorTitle, editorContent])} note={selectedNote} compactSpacing={compactSpacing} onCompactSpacingChange={setCompactSpacing} readingSize={readingSize} enabled={selectedNote.id !== "new" && !dirty && !!editorContent.trim()}>
+              <NoteStudyView key={selectedNote.id} note={selectedNote} onNoteEdited={updated => {
+                 setFolders(old => old.map(folder => ({ ...folder, notes: folder.notes.map(note => note.id === updated.id ? updated : note) })));
+                 if (editorIdentity.current !== `${updated.id}:${updated.folderId}`) return;
+                 setSelectedNote(updated); setEditorTitle(updated.title); setEditorContent(updated.content); setBeforeMarkdown(null);
+               }} compactSpacing={compactSpacing} onCompactSpacingChange={setCompactSpacing} readingSize={readingSize} enabled={selectedNote.id !== "new" && !dirty && !!editorContent.trim()}>
               <div className="custom-scrollbar min-h-0 w-full flex-1 overflow-y-auto overscroll-contain bg-slate-50/30 px-3 py-3 sm:px-6">
                 <article
                   className="mx-auto w-full max-w-7xl break-words pb-[max(2rem,env(safe-area-inset-bottom))] text-slate-700"

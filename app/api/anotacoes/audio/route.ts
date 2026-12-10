@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { narrationText, narrationParts, isNarrationMode } from "@/src/anotacoes/audio/narration";
+import { narrationText, isNarrationMode } from "@/src/anotacoes/audio/narration";
+import { effectivePlan } from "@/src/anotacoes/audio/stableParts";
 import { isAudioModel, isVoiceForModel, WAVENET_MODEL } from "@/src/anotacoes/audio/options";
 import { readQuota, audioRetrySeconds, type AudioErrorCode } from "@/src/anotacoes/audio/errors";
 import { audioCacheKey, isWav, NARRATION_STYLE } from "@/src/anotacoes/audio/cacheKey";
@@ -37,7 +38,7 @@ export async function POST(request: Request) {
     part = body.part as number;
     const note = await prisma.note.findFirst({
       where: { id: body.noteId, folder: { userId: session.user.id } },
-      select: { id: true, title: true, content: true, updatedAt: true },
+      select: { id: true, title: true, content: true, updatedAt: true, narrationPlan: true },
     });
     if (!note) return fail(404, "REQUEST_FAILED", "Nota não encontrada.");
     const revision = note.updatedAt.toISOString();
@@ -46,7 +47,7 @@ export async function POST(request: Request) {
     if (note.content.length + note.title.length > 60000) return fail(400, "REQUEST_FAILED", "Divida notas com mais de 60 mil caracteres para ouvir.");
     const mode = body.mode === undefined ? "classic" : body.mode;
     if (!isNarrationMode(mode)) return fail(400, "REQUEST_FAILED", "Modo de narração inválido.");
-    const parts = narrationParts(narrationText(note.title, note.content), mode);
+    const parts = effectivePlan(narrationText(note.title,note.content),note.narrationPlan)[mode];
     const text = parts[part];
     if (!text) return fail(400, "REQUEST_FAILED", "Trecho inválido.");
     const settings = await prisma.user.findUnique({

@@ -4,6 +4,10 @@ import { getServerSession } from "next-auth";
 import { revalidatePath } from "next/cache";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { Prisma } from "@prisma/client";
+import { narrationText } from "../audio/narration";
+import { effectivePlan, findChange, preservePlan } from "../audio/stableParts";
+import { remapStoredReviews } from "../audio/planPersistence";
 
 async function getUserId() {
   const session = await getServerSession(authOptions);
@@ -75,18 +79,23 @@ export async function createNote(folderId: string, title: string, content: strin
   revalidatePath("/anotacoes");
   return note;
 }
-export async function updateNote(id: string, title: string, content: string) {
+export async function updateNote(id: string, title: string, content: string, expected?: { title: string; content: string }) {
   const userId = await getUserId();
-  const note = await prisma.note.findFirst({
-    where: { id, folder: { userId } },
-    select: { id: true },
-  });
+  const note = await prisma.note.findFirst({ where: { id, folder: { userId } } });
   if (!note) throw new Error("Nota inválida");
-
-  await prisma.note.update({
-    where: { id },
-    data: { title, content },
-  });
+  if (expected && (note.title !== expected.title || note.content !== expected.content)) throw new Error("Nota alterada em outra sessão. Reabra antes de salvar.");
+  if (note.title === title && note.content === content) return;
+  const bounded = note.title.length + note.content.length <= 60000 && title.length + content.length <= 60000;
+  const before = bounded ? effectivePlan(narrationText(note.title,note.content),note.narrationPlan) : null;
+  const source = bounded ? narrationText(title,content) : "";
+  const change = before ? findChange(before.source,source) : null;
+  const plan = before && change ? preservePlan(before,source,change) : null;
+  await prisma.$transaction(async tx => {
+    const updated = await tx.note.updateMany({ where: { id, updatedAt: note.updatedAt, title: note.title, content: note.content, folder: { userId } },
+      data: { title, content, narrationPlan: plan ? { ...plan } : Prisma.DbNull } });
+    if (!updated.count) throw new Error("Nota alterada em outra sessão.");
+    if (before && plan && change) await remapStoredReviews(tx,id,before,plan,change);
+  }, { timeout: 15000 });
   revalidatePath("/anotacoes");
 }
 export async function deleteNote(id: string) {

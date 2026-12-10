@@ -2,21 +2,28 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import NoteAudioPlayer, { type NoteAudioHandle } from "./NoteAudioPlayer";
-import { narrationText, narrationParts, type NarrationMode } from "../audio/narration";
+import { narrationText, type NarrationMode } from "../audio/narration";
+import { effectivePlan } from "../audio/stableParts";
 import { paintRanges, sentenceAt, type Playback, type TextRange } from "../audio/review";
-import { addReviewMark, getReviewMarks, removeReviewMark } from "../actions/reviewActions";
+import { addReviewMark, getReviewMarks, removeReviewMark, editNarrationSelection } from "../actions/reviewActions";
 
 type Mark = Awaited<ReturnType<typeof getReviewMarks>>["marks"][number];
 type Selection = TextRange & { partIndex: number; quote: string };
 
-type StudyProps = { note: { id: string; title: string; content: string }; enabled: boolean; compactSpacing?: boolean; onCompactSpacingChange?: (value: boolean) => void; readingSize?: number; children: ReactNode };
+type SavedNote = Awaited<ReturnType<typeof editNarrationSelection>>["note"];
+type StudyProps = { note: { id: string; title: string; content: string; narrationPlan?: unknown }; onNoteEdited?: (note: SavedNote) => void; enabled: boolean; compactSpacing?: boolean; onCompactSpacingChange?: (value: boolean) => void; readingSize?: number; children: ReactNode };
 export default function NoteStudyView(props: StudyProps) {
   const [mode, setMode] = useState<NarrationMode>("continuous");
-  return <StudySession key={mode} {...props} mode={mode} setMode={setMode} />;
+  const [focus, setFocus] = useState<number | null>(null);
+  return <StudySession key={JSON.stringify([mode,props.note.title,props.note.content])} {...props} mode={mode} setMode={value => {setFocus(null); setMode(value);}} focus={focus} onEdited={(note,index) => {setFocus(index); props.onNoteEdited?.(note);}} />;
 }
-function StudySession({ note, enabled, compactSpacing = false, onCompactSpacingChange, readingSize = 18, children, mode, setMode }: StudyProps & { mode: NarrationMode; setMode: (value: NarrationMode) => void }) {
-  const parts = useMemo(() => narrationParts(narrationText(note.title, note.content), mode), [note.title, note.content, mode]);
-  const [reading, setReading] = useState(false);
+function StudySession({ note, enabled, compactSpacing = false, onCompactSpacingChange, readingSize = 18, children, mode, setMode, focus, onEdited, onNoteEdited }: StudyProps & { mode: NarrationMode; setMode: (value: NarrationMode) => void; focus: number | null; onEdited: (note: SavedNote,index: number) => void }) {
+  const parts = useMemo(() => effectivePlan(narrationText(note.title,note.content),note.narrationPlan)[mode], [note.title, note.content, note.narrationPlan, mode]);
+  const [reading, setReading] = useState(focus !== null);
+  const [edit, setEdit] = useState<Selection | null>(null);
+  const [replacement, setReplacement] = useState("");
+  const [editError, setEditError] = useState("");
+  const [editingBusy, setEditingBusy] = useState(false);
   const [position, setPosition] = useState<Playback | null>(null);
   const [follow, setFollow] = useState(true);
   const [marks, setMarks] = useState<Mark[]>([]);
@@ -34,8 +41,11 @@ function StudySession({ note, enabled, compactSpacing = false, onCompactSpacingC
   }, [reading, jumpToReviews]);
   const player = useRef<NoteAudioHandle>(null);
   const [audioBusy, setAudioBusy] = useState(false);
+  useEffect(() => {
+    if (focus !== null) panel.current?.querySelector('[data-part="' + focus + '"]')?.scrollIntoView({ block: "start" });
+  }, [focus]);
   function playFrom(index: number) {
-    if (audioBusy) return;
+    if (audioBusy || edit) return;
     setSelection(null);
     window.getSelection()?.removeAllRanges();
     setFollow(true);
@@ -100,11 +110,25 @@ function StudySession({ note, enabled, compactSpacing = false, onCompactSpacingC
     catch { toast.error("Não foi possível remover a marcação."); }
     finally { setSaving(false); }
   }
+  function beginEdit(target: Selection) {
+    if (audioBusy || saving || edit || !version || !onNoteEdited) return;
+    player.current?.pause(); setFollow(false); setEdit(target); setReplacement(target.quote); setEditError("");
+  }
+  async function saveEdit() {
+    if (!edit || editingBusy || replacement === edit.quote) return;
+    setEditingBusy(true); setEditError("");
+    try {
+      const result = await editNarrationSelection({ noteId: note.id, mode, version, ...edit, replacement, expectedTitle: note.title, expectedContent: note.content });
+      toast.success("Correção salva. Áudios não alterados serão reaproveitados.");
+      onEdited(result.note,result.partIndex);
+    } catch { setEditError("Não foi possível salvar com segurança. Tente uma seleção menor ou reabra a nota se ela mudou."); }
+    finally { setEditingBusy(false); }
+  }
   if (!enabled) return <>{children}</>;
   const currentMarks = marks.filter(m => m.version === version);
   const currentTarget = active && activePart !== undefined && parts[activePart] && active.end > active.start ? { ...active, partIndex: activePart, quote: parts[activePart].slice(active.start, active.end) } : null;
   return <>
-    <NoteAudioPlayer ref={player} noteId={note.id} mode={mode} partCount={parts.length} onStart={() => setReading(true)} onProgress={setPosition} onBusyChange={setAudioBusy} />
+    <NoteAudioPlayer ref={player} noteId={note.id} mode={mode} partCount={parts.length} initialPart={focus ?? 0} onStart={() => setReading(true)} onProgress={setPosition} onBusyChange={setAudioBusy} />
     <div className="shrink-0 border-b border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <div className="inline-flex items-center gap-0.5 rounded-lg bg-slate-100 p-0.5" role="group" aria-label="Modo de leitura">
@@ -113,7 +137,7 @@ function StudySession({ note, enabled, compactSpacing = false, onCompactSpacingC
         </div>
         <label className="flex items-center gap-1.5 whitespace-nowrap" title="Trocar o modo encerra a reprodução atual; os arquivos salvos continuam disponíveis.">
           Narração
-          <select aria-label="Modo de narração" disabled={audioBusy} value={mode} onChange={e => setMode(e.target.value === "classic" ? "classic" : "continuous")} className="rounded-md border border-slate-200 bg-white px-2 py-1">
+          <select aria-label="Modo de narração" disabled={audioBusy || !!edit || saving} value={mode} onChange={e => setMode(e.target.value === "classic" ? "classic" : "continuous")} className="rounded-md border border-slate-200 bg-white px-2 py-1">
             <option value="continuous">Contínua (até 2.400)</option>
             <option value="classic">Clássica (até 1.000)</option>
           </select>
@@ -122,6 +146,7 @@ function StudySession({ note, enabled, compactSpacing = false, onCompactSpacingC
         {reading && <>
           <button title="Marcar o texto selecionado em um único trecho" onMouseDown={e => e.preventDefault()} disabled={!version || !selection || saving} onClick={() => mark(selection)} className="rounded bg-yellow-200 px-2.5 py-1.5 font-medium text-yellow-950 disabled:opacity-40">Marcar seleção</button>
           <button title="Marcar a frase estimada pelo tempo do áudio" disabled={!version || !currentTarget || saving} onClick={() => mark(currentTarget)} className="rounded bg-yellow-100 px-2.5 py-1.5 font-medium text-yellow-950 disabled:opacity-40">Marcar frase</button>
+          {onNoteEdited && <button onMouseDown={e => e.preventDefault()} disabled={!selection || !version || audioBusy || saving || !!edit} onClick={() => selection && beginEdit(selection)} className="rounded border border-blue-200 px-2.5 py-1.5 font-medium text-blue-700 disabled:opacity-40">Editar seleção</button>}
           <label className="flex items-center gap-1.5 whitespace-nowrap"><input type="checkbox" checked={follow} onChange={e => {setFollow(e.target.checked); if(e.target.checked) {setSelection(null); window.getSelection()?.removeAllRanges();}}} /> Seguir leitura</label>
           {selection && <button onClick={() => {setSelection(null); window.getSelection()?.removeAllRanges();}} className="text-blue-700">Limpar seleção</button>}
         </>}
@@ -130,12 +155,21 @@ function StudySession({ note, enabled, compactSpacing = false, onCompactSpacingC
       </div>
       {reading && selection && <p className="mt-1 truncate text-slate-600" title={selection.quote}>Selecionado: {selection.quote}</p>}
     </div>
+    {edit && <div className="fixed inset-0 z-[150] flex items-center justify-center bg-slate-950/60 p-3" role="dialog" aria-modal="true" aria-label="Editar trecho">
+      <section className="w-full max-w-4xl rounded-xl bg-white p-4 text-slate-800 shadow-xl space-y-3">
+        <h3 className="text-lg font-bold">Editar texto do trecho {edit.partIndex + 1}</h3>
+        <p className="text-sm text-slate-600">Corrige a anotação original e mantém a divisão dos demais trechos. O novo áudio será gerado apenas ao ouvir novamente.</p>
+        <textarea aria-label="Texto corrigido" autoFocus value={replacement} onChange={e => setReplacement(e.target.value)} disabled={editingBusy} maxLength={2400} rows={Math.min(12,Math.max(4,Math.ceil(edit.quote.length/100)))} className="w-full resize-y rounded border border-slate-300 p-3 text-base leading-relaxed" />
+        {editError && <p role="alert" className="text-sm text-red-700">{editError}</p>}
+        <div className="flex justify-end gap-2 text-sm"><button disabled={editingBusy} onClick={() => setEdit(null)} className="rounded px-3 py-2 text-slate-600">Cancelar</button><button disabled={editingBusy || replacement === edit.quote} onClick={saveEdit} className="rounded bg-blue-600 px-3 py-2 font-medium text-white disabled:opacity-40">{editingBusy ? "Salvando..." : "Salvar correção"}</button></div>
+      </section>
+    </div>}
     {reading ? <>
       <div ref={panel} className={"min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2 sm:px-5 text-slate-800 " + (compactSpacing ? "space-y-2" : "space-y-3")} style={{ fontSize: readingSize }}>
         {parts.map((text,index) => <div key={index} className={"mx-auto w-full max-w-7xl rounded-lg border px-3 py-2 sm:px-5 sm:py-3 " + (activePart === index ? "border-blue-400 bg-blue-50/40" : "border-slate-200")}>
           <div className="flex flex-wrap items-center justify-between gap-1 mb-1 select-none">
             <span className="text-xs font-semibold text-slate-500">Trecho {index+1} de {parts.length}{activePart === index ? " · Trecho atual" : ""}</span>
-            <button disabled={audioBusy} onClick={() => playFrom(index)} aria-label={"Ouvir do trecho " + (index+1)} className="text-sm font-semibold text-blue-700 rounded-lg px-2 py-1 hover:bg-blue-100 disabled:opacity-40">▶ Ouvir daqui</button>
+            <div className="flex gap-1 items-center">{onNoteEdited && <button disabled={audioBusy || saving || !!edit || !version} onClick={() => beginEdit({partIndex:index,start:0,end:text.length,quote:text})} className="rounded px-2 py-1 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-40">Editar trecho</button>}<button disabled={audioBusy || !!edit} onClick={() => playFrom(index)} aria-label={"Ouvir do trecho " + (index+1)} className="text-sm font-semibold text-blue-700 rounded-lg px-2 py-1 hover:bg-blue-100 disabled:opacity-40">▶ Ouvir daqui</button></div>
           </div>
           <div data-part={index} className="whitespace-pre-wrap break-words" style={{ lineHeight: compactSpacing ? 1.35 : 1.55 }}>{paintRanges(text, currentMarks.filter(m => m.partIndex === index), activePart === index ? active : undefined).map(piece => <span key={piece.start} data-active-sentence={piece.active ? "true" : undefined}
             className={(piece.marked ? "bg-yellow-200 text-slate-900 " : piece.active ? "bg-blue-200 text-slate-900 " : "") + (piece.active ? "underline decoration-blue-500 decoration-2 underline-offset-4" : "")}>{piece.text}</span>)}</div>
@@ -149,7 +183,8 @@ function StudySession({ note, enabled, compactSpacing = false, onCompactSpacingC
                 <button onClick={() => {setFollow(false); panel.current?.querySelector('[data-part="' + m.partIndex + '"]')?.scrollIntoView({block:"center",behavior:"smooth"});}} className="text-xs text-blue-700 font-bold">Ir ao trecho {m.partIndex+1}</button>}
               <p className="text-sm whitespace-pre-wrap break-words">{m.quote}</p>
             </div>
-            <button disabled={saving} onClick={() => remove(m.id)} className="p-2 text-slate-600 hover:text-red-600">Remover</button>
+            {onNoteEdited && m.version === version && <button disabled={audioBusy || saving || !!edit} onClick={() => beginEdit({partIndex:m.partIndex,start:m.start,end:m.end,quote:m.quote})} className="p-2 text-blue-700 hover:text-blue-900 disabled:opacity-40">Corrigir</button>}
+            <button disabled={saving || !!edit} onClick={() => remove(m.id)} className="p-2 text-slate-600 hover:text-red-600">Remover</button>
           </div>)}
         </section>
       </div>
