@@ -4,18 +4,20 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "re
 import { Headphones, LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
 import type { Playback } from "../audio/review";
+import type { NarrationMode } from "../audio/narration";
 import { WAVENET_MODEL } from "../audio/options";
 
 export type NoteAudioHandle = { playFrom: (index: number) => void };
 type Props = {
   noteId: string;
   partCount: number;
+  mode?: NarrationMode;
   onStart?: () => void;
   onProgress?: (position: Playback) => void;
   onBusyChange?: (busy: boolean) => void;
 };
 
-const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPlayer({ noteId, partCount, onStart, onProgress, onBusyChange }, ref) {
+const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPlayer({ noteId, partCount, mode = "classic", onStart, onProgress, onBusyChange }, ref) {
   const [source, setSource] = useState("");
   const [part, setPart] = useState(0);
   const [total, setTotal] = useState(partCount);
@@ -76,7 +78,7 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
     try {
       const response = await fetch("/api/anotacoes/audio", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ noteId, part: index, revision: revision.current || undefined, cacheOnly }),
+        body: JSON.stringify({ noteId, part: index, mode, revision: revision.current || undefined, cacheOnly }),
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(125000)]),
       });
       if (!response.ok) {

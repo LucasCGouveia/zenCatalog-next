@@ -10,7 +10,7 @@
 
 ## Comportamento
 
-A narração usa a Interactions API do Google Gemini, com áudio WAV em trechos de até 1000 caracteres para reduzir o tamanho das respostas. A próxima parte é gerada ao terminar a atual ou ao avançar. O áudio é reutilizado em memória enquanto o player estiver montado e em cache persistente PostgreSQL entre sessões (sujeito ao limite configurado); não é enviado ao Drive. A conversão não sobrescreve o banco automaticamente. Limites: 30 mil caracteres para conversão, 60 mil para narração.
+A narração usa a Interactions API do Google Gemini, com áudio WAV em trechos de até 2400 caracteres no modo contínuo ou 1000 no clássico para reduzir o tamanho das respostas. A próxima parte é gerada ao terminar a atual ou ao avançar. O áudio é reutilizado em memória enquanto o player estiver montado e em cache persistente PostgreSQL entre sessões (sujeito ao limite configurado); não é enviado ao Drive. A conversão não sobrescreve o banco automaticamente. Limites: 30 mil caracteres para conversão, 60 mil para narração.
 
 Os novos endpoints exigem sessão; o áudio só é gerado para notas pertencentes ao usuário. O modelo e a voz são validados no servidor. A chave nunca é enviada ao navegador. O provedor recebe o conteúdo e pode cobrar pelo uso. Em produção pública, configure cotas e limitação de requisições por usuário antes de liberar o recurso.
 
@@ -59,3 +59,7 @@ Aplique a migration 20261206010000_add_note_audio_cache antes do deploy e gere o
 ## Layout de leitura compacto
 
 O player usa uma única faixa flexível em telas largas e quebra os controles em telas estreitas, mantendo o mesmo elemento de áudio. Os modos de leitura, marcações, acompanhamento de rolagem e espaçamento ficam na mesma barra responsiva. A leitura acompanhada e o Markdown usam largura de até max-w-7xl; a escala de fonte do cabeçalho é aplicada também à leitura acompanhada. O botão Revisões leva à lista e interrompe apenas a rolagem automática, não o áudio. Não há mudança nos dados narrados, hashes, marcações ou migrations. Homologar desktop/mobile, apresentação, zoom de texto, navegação, seleção e alternância de espaçamento durante reprodução.
+
+## Narração contínua
+
+O modo contínuo é o padrão da interface: até 2.400 unidades UTF-16 e 4.800 bytes UTF-8 por trecho; prioriza limites de parágrafos fora de sequências de diálogo, depois outros parágrafos, frases e palavras. A heurística não entende semanticamente cenas e pode dividir conversas longas. Modo clássico mantém exatamente a divisão anterior e os respectivos áudios do cache; alternar o modo reinicia o player. O cache continua vinculado ao texto exato, voz e modelo, portanto novos blocos normalmente exigem geração uma vez. Marcações da mesma versão textual são remapeadas por posição quando inteiramente contidas em um novo trecho, sem atualizar o banco; as demais permanecem listadas e acessíveis no modo original. Sem migrations. Testar ambos os modos, acentos/Unicode, diálogos, geração real, timeouts, cache clássico, marcas e mudança de modo.

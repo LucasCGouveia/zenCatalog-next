@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { narrationText, splitNarration } from "@/src/anotacoes/audio/narration";
+import { narrationText, narrationParts, isNarrationMode } from "@/src/anotacoes/audio/narration";
 import { isAudioModel, isVoiceForModel, WAVENET_MODEL } from "@/src/anotacoes/audio/options";
 import { readQuota, audioRetrySeconds, type AudioErrorCode } from "@/src/anotacoes/audio/errors";
 import { audioCacheKey, isWav, NARRATION_STYLE } from "@/src/anotacoes/audio/cacheKey";
@@ -44,7 +44,9 @@ export async function POST(request: Request) {
     if (body.revision !== undefined && body.revision !== revision) return fail(409, "REQUEST_FAILED", "A nota foi alterada. Reabra a anotação para ouvir a versão atual.");
     if (!note.content.trim()) return fail(400, "REQUEST_FAILED", "A nota não contém texto.");
     if (note.content.length + note.title.length > 60000) return fail(400, "REQUEST_FAILED", "Divida notas com mais de 60 mil caracteres para ouvir.");
-    const parts = splitNarration(narrationText(note.title, note.content));
+    const mode = body.mode === undefined ? "classic" : body.mode;
+    if (!isNarrationMode(mode)) return fail(400, "REQUEST_FAILED", "Modo de narração inválido.");
+    const parts = narrationParts(narrationText(note.title, note.content), mode);
     const text = parts[part];
     if (!text) return fail(400, "REQUEST_FAILED", "Trecho inválido.");
     const settings = await prisma.user.findUnique({

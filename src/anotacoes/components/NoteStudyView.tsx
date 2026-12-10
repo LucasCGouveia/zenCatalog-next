@@ -2,15 +2,20 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import NoteAudioPlayer, { type NoteAudioHandle } from "./NoteAudioPlayer";
-import { narrationText, splitNarration } from "../audio/narration";
+import { narrationText, narrationParts, type NarrationMode } from "../audio/narration";
 import { paintRanges, sentenceAt, type Playback, type TextRange } from "../audio/review";
 import { addReviewMark, getReviewMarks, removeReviewMark } from "../actions/reviewActions";
 
 type Mark = Awaited<ReturnType<typeof getReviewMarks>>["marks"][number];
 type Selection = TextRange & { partIndex: number; quote: string };
 
-export default function NoteStudyView({ note, enabled, compactSpacing = false, onCompactSpacingChange, readingSize = 18, children }: { note: { id: string; title: string; content: string }; enabled: boolean; compactSpacing?: boolean; onCompactSpacingChange?: (value: boolean) => void; readingSize?: number; children: ReactNode }) {
-  const parts = useMemo(() => splitNarration(narrationText(note.title, note.content)), [note.title, note.content]);
+type StudyProps = { note: { id: string; title: string; content: string }; enabled: boolean; compactSpacing?: boolean; onCompactSpacingChange?: (value: boolean) => void; readingSize?: number; children: ReactNode };
+export default function NoteStudyView(props: StudyProps) {
+  const [mode, setMode] = useState<NarrationMode>("continuous");
+  return <StudySession key={mode} {...props} mode={mode} setMode={setMode} />;
+}
+function StudySession({ note, enabled, compactSpacing = false, onCompactSpacingChange, readingSize = 18, children, mode, setMode }: StudyProps & { mode: NarrationMode; setMode: (value: NarrationMode) => void }) {
+  const parts = useMemo(() => narrationParts(narrationText(note.title, note.content), mode), [note.title, note.content, mode]);
   const [reading, setReading] = useState(false);
   const [position, setPosition] = useState<Playback | null>(null);
   const [follow, setFollow] = useState(true);
@@ -41,10 +46,10 @@ export default function NoteStudyView({ note, enabled, compactSpacing = false, o
   useEffect(() => {
     if (!enabled) return;
     let live = true;
-    getReviewMarks(note.id).then(result => { if (live) { setMarks(result.marks); setVersion(result.version); } })
+    getReviewMarks(note.id, mode).then(result => { if (live) { setMarks(result.marks); setVersion(result.version); } })
       .catch(() => { if (live) toast.error("Não foi possível carregar as marcações."); });
     return () => { live = false; };
-  }, [enabled, note.id]);
+  }, [enabled, note.id, mode]);
   useEffect(() => {
     if (!reading || !follow || activePart === undefined || selection || !window.getSelection()?.isCollapsed) return;
     panel.current?.querySelector('[data-active-sentence="true"]')?.scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -81,7 +86,7 @@ export default function NoteStudyView({ note, enabled, compactSpacing = false, o
     if (!target || !version || saving) return;
     setSaving(true);
     try {
-      const saved = await addReviewMark(note.id, version, target.partIndex, target.start, target.end, target.quote);
+      const saved = await addReviewMark(note.id, version, target.partIndex, target.start, target.end, target.quote, mode);
       setMarks(old => old.some(m => m.id === saved.id) ? old : [...old, saved]);
       setSelection(null);
       window.getSelection()?.removeAllRanges();
@@ -99,13 +104,20 @@ export default function NoteStudyView({ note, enabled, compactSpacing = false, o
   const currentMarks = marks.filter(m => m.version === version);
   const currentTarget = active && activePart !== undefined && parts[activePart] && active.end > active.start ? { ...active, partIndex: activePart, quote: parts[activePart].slice(active.start, active.end) } : null;
   return <>
-    <NoteAudioPlayer ref={player} noteId={note.id} partCount={parts.length} onStart={() => setReading(true)} onProgress={setPosition} onBusyChange={setAudioBusy} />
+    <NoteAudioPlayer ref={player} noteId={note.id} mode={mode} partCount={parts.length} onStart={() => setReading(true)} onProgress={setPosition} onBusyChange={setAudioBusy} />
     <div className="shrink-0 border-b border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <div className="inline-flex items-center gap-0.5 rounded-lg bg-slate-100 p-0.5" role="group" aria-label="Modo de leitura">
           <button onClick={() => {setReading(false); setSelection(null);}} aria-pressed={!reading} className={"rounded-md px-2.5 py-1.5 font-medium " + (!reading ? "bg-white shadow-sm text-blue-700" : "hover:bg-white/70")}>Markdown</button>
           <button onClick={() => setReading(true)} aria-pressed={reading} className={"rounded-md px-2.5 py-1.5 font-medium " + (reading ? "bg-white shadow-sm text-blue-700" : "hover:bg-white/70")}>Leitura acompanhada</button>
         </div>
+        <label className="flex items-center gap-1.5 whitespace-nowrap" title="Trocar o modo encerra a reprodução atual; os arquivos salvos continuam disponíveis.">
+          Narração
+          <select aria-label="Modo de narração" disabled={audioBusy} value={mode} onChange={e => setMode(e.target.value === "classic" ? "classic" : "continuous")} className="rounded-md border border-slate-200 bg-white px-2 py-1">
+            <option value="continuous">Contínua (até 2.400)</option>
+            <option value="classic">Clássica (até 1.000)</option>
+          </select>
+        </label>
         <button onClick={() => {setFollow(false); setReading(true); setJumpToReviews(true);}} className="rounded px-2 py-1.5 font-medium text-amber-800 hover:bg-amber-50">Revisões ({marks.length})</button>
         {reading && <>
           <button title="Marcar o texto selecionado em um único trecho" onMouseDown={e => e.preventDefault()} disabled={!version || !selection || saving} onClick={() => mark(selection)} className="rounded bg-yellow-200 px-2.5 py-1.5 font-medium text-yellow-950 disabled:opacity-40">Marcar seleção</button>
@@ -133,7 +145,7 @@ export default function NoteStudyView({ note, enabled, compactSpacing = false, o
           {!marks.length && <p className="text-sm text-slate-500">Nenhuma marcação ainda.</p>}
           {marks.map(m => <div key={m.id} className="flex items-start gap-2 bg-yellow-50 rounded-lg p-3">
             <div className="flex-1 min-w-0">
-              {m.version !== version ? <p className="text-xs text-amber-800 font-bold">Versão anterior — confira após editar</p> :
+              {m.version !== version ? <p className="text-xs text-amber-800 font-bold">Outra versão ou divisão — confira no modo original</p> :
                 <button onClick={() => {setFollow(false); panel.current?.querySelector('[data-part="' + m.partIndex + '"]')?.scrollIntoView({block:"center",behavior:"smooth"});}} className="text-xs text-blue-700 font-bold">Ir ao trecho {m.partIndex+1}</button>}
               <p className="text-sm whitespace-pre-wrap break-words">{m.quote}</p>
             </div>
