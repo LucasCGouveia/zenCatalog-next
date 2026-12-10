@@ -140,7 +140,7 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
           <button disabled={busy || remaining > 0} onClick={() => load(failure.index)} className="rounded bg-amber-800 px-3 py-2 text-white font-semibold disabled:opacity-50">{remaining > 0 ? "Tentar novamente em " + remaining + "s" : "Tentar novamente"}</button>
           {failure.status === 429 && <a href={failure.model === WAVENET_MODEL ? "https://console.cloud.google.com/apis/api/texttospeech.googleapis.com/quotas" : "https://aistudio.google.com/rate-limit"} target="_blank" rel="noreferrer" className="underline">Consultar limites do Google</a>}
         </div>
-        <p className="mt-1 text-xs">Os áudios salvos podem ser reutilizados sem chamar o Google. Nenhuma nova geração automática é feita após uma falha.</p>
+        <p className="mt-1 text-xs">Os áudios salvos podem ser reutilizados sem chamar o provedor. Nenhuma nova geração automática é feita após uma falha.</p>
       </div>}
       <div className="flex flex-col gap-1.5 xl:flex-row xl:items-center">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs shrink-0">

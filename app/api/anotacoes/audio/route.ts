@@ -4,7 +4,8 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { narrationText, isNarrationMode } from "@/src/anotacoes/audio/narration";
 import { effectivePlan } from "@/src/anotacoes/audio/stableParts";
-import { isAudioModel, isVoiceForModel, WAVENET_MODEL } from "@/src/anotacoes/audio/options";
+import { isAudioModel, isVoiceForModel, WAVENET_MODEL, PIPER_MODEL } from "@/src/anotacoes/audio/options";
+import { PiperError, synthesizePiper } from "@/src/anotacoes/audio/piper";
 import { readQuota, audioRetrySeconds, type AudioErrorCode } from "@/src/anotacoes/audio/errors";
 import { audioCacheKey, isWav, NARRATION_STYLE } from "@/src/anotacoes/audio/cacheKey";
 import { readCachedAudio, claimAudio, releaseAudio, storeAudio } from "@/src/anotacoes/audio/persistentCache";
@@ -80,6 +81,20 @@ export async function POST(request: Request) {
     }
     lease = candidate;
     log("info", "cache_miss");
+    if (model === PIPER_MODEL) {
+      log("info", "started", { total: parts.length, characters: text.length, provider: "piper" });
+      try {
+        const wav = await synthesizePiper(text);
+        let saved = false;
+        try { saved = await storeAudio(candidate, session.user.id, wav); } catch { log("warn", "cache_write_failed"); }
+        log("info", "completed", { bytes: wav.length, total: parts.length, cacheSaved: saved, provider: "piper" });
+        return respond(wav, saved ? "SAVED" : "UNSAVED");
+      } catch (error) {
+        if (!(error instanceof PiperError)) throw error;
+        const status = error.kind === "GENERATION_IN_PROGRESS" ? 409 : error.kind === "TIMEOUT" ? 504 : error.kind === "CONFIGURATION" || error.kind === "PROVIDER_UNAVAILABLE" ? 503 : 502;
+        return fail(status,error.kind,error.message,{retryAfterSeconds: error.kind === "GENERATION_IN_PROGRESS" ? 5 : error.kind === "PROVIDER_UNAVAILABLE" ? 15 : undefined});
+      }
+    }
     const cloud = model === WAVENET_MODEL;
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(100000)]);
     let upstream: Response;
