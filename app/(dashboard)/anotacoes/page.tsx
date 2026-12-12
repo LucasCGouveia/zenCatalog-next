@@ -37,6 +37,7 @@ import { useSearchParams } from "next/navigation";
 import NoteStudyView from "@/src/anotacoes/components/NoteStudyView";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { splitMarkdownConversion } from "@/src/anotacoes/utils/splitMarkdownConversion";
 import { normalizeMarkdownParagraphs } from "@/src/anotacoes/utils/normalizeMarkdownParagraphs";
 import { toast } from "sonner";
 import {
@@ -213,6 +214,7 @@ export default function AnotacoesPage() {
   const [editorTitle, setEditorTitle] = useState("");
   const [editorContent, setEditorContent] = useState("");
   const [formatting, setFormatting] = useState(false);
+  const [formatProgress, setFormatProgress] = useState<{current: number; total: number} | null>(null);
   const [beforeMarkdown, setBeforeMarkdown] = useState<string | null>(null);
   const editorKey = `${selectedNote?.id}:${selectedNote?.folderId}`;
   const editorIdentity = useRef(editorKey);
@@ -225,21 +227,33 @@ export default function AnotacoesPage() {
     const identity = editorIdentity.current;
     setFormatting(true);
     try {
-      const response = await fetch("/api/anotacoes/markdown", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: original }),
-      });
-      const data = await response.json();
-      if (!response.ok || typeof data.markdown !== "string") throw new Error(data.error || "Erro na conversão.");
+      const chunks = splitMarkdownConversion(original);
+      const formatted: string[] = [];
+      for (const [index, chunk] of chunks.entries()) {
+        if (editorIdentity.current !== identity) return;
+        setFormatProgress({ current: index + 1, total: chunks.length });
+        const response = await fetch("/api/anotacoes/markdown", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: chunk }),
+          signal: AbortSignal.timeout(75000),
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok || typeof data?.markdown !== "string" || !data.markdown.trim()) {
+          throw new Error(`Bloco ${index + 1}/${chunks.length}: ${data?.error || "Erro na conversão."} O original foi mantido.`);
+        }
+        formatted.push(data.markdown.trim());
+      }
       if (editorIdentity.current !== identity) return;
+      const markdown = formatted.join("\n\n");
       setBeforeMarkdown(original);
-      setEditorContent((current) => current === original ? data.markdown : current);
+      setEditorContent((current) => current === original ? markdown : current);
       toast.success("Markdown gerado. Revise antes de salvar.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Erro na conversão.");
     } finally {
       setFormatting(false);
+      setFormatProgress(null);
     }
   }
 
@@ -827,7 +841,7 @@ export default function AnotacoesPage() {
                   <ClipboardPaste size={16} /> Colar texto
                 </button>
                 <button onClick={formatMarkdown} disabled={formatting || !editorContent.trim()} className="flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-blue-700 disabled:opacity-50">
-                  <Sparkles size={16} /> {formatting ? "Convertendo..." : "Transformar em Markdown"}
+                  <Sparkles size={16} /> {formatting ? formatProgress ? `Convertendo ${formatProgress.current}/${formatProgress.total}...` : "Convertendo..." : "Transformar em Markdown"}
                 </button>
                 <button onClick={fixMarkdownLineBreaks} disabled={formatting || !editorContent.trim()} className="flex items-center gap-2 rounded-lg px-3 py-2 hover:bg-slate-100 disabled:opacity-50">
                   Ajustar quebras de linha
