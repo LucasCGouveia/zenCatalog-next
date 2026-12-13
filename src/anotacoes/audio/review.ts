@@ -1,5 +1,5 @@
 export type TextRange = { start: number; end: number };
-export type Playback = { part: number; fraction: number };
+export type Playback = { part: number; fraction: number; range?: TextRange };
 
 // No word timestamps: estimate position proportionally within the exact audio part.
 export function sentenceAt(text: string, fraction: number): TextRange {

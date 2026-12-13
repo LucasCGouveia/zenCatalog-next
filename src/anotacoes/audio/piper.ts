@@ -1,5 +1,6 @@
 import { request } from "node:http";
 import { isWav } from "./cacheKey";
+import { assemblePiper } from "./assemblePiper";
 
 const MAX_RESPONSE_BYTES = 24 * 1024 * 1024;
 let inFlight = false;
@@ -24,8 +25,8 @@ export async function synthesizePiper(text: string): Promise<Buffer> {
   inFlight = true;
   const signal = AbortSignal.timeout(piperTimeout(process.env.PIPER_TTS_TIMEOUT_MS));
   try {
-    return await new Promise<Buffer>((resolve,reject) => {
-      const body = Buffer.from(JSON.stringify({text}),"utf8");
+    return await assemblePiper(text, segment => new Promise<Buffer>((resolve,reject) => {
+      const body = Buffer.from(JSON.stringify({text:segment}),"utf8");
       // Only this provider prefers IPv4. No redirects, no user-supplied URL.
       const req = request(endpoint,{method:"POST",family:4,signal,headers:{"Content-Type":"application/json","Content-Length":body.length}},res => {
         if (res.statusCode !== 200) {
@@ -50,6 +51,10 @@ export async function synthesizePiper(text: string): Promise<Buffer> {
       });
       req.on("error",reject);
       req.end(body);
+    })).catch(error => {
+      if(error instanceof PiperError || signal.aborted) throw error;
+      if(error instanceof Error && /PCM|RIFF|WAV chunk|Audio too large|Empty text/.test(error.message)) throw new PiperError("INVALID_AUDIO","O Piper retornou áudio incompleto ou incompatível. Nenhum novo áudio foi salvo.");
+      throw error;
     });
   } catch (error) {
     if (error instanceof PiperError) throw error;

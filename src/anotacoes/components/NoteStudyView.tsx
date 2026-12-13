@@ -51,7 +51,7 @@ function StudySession({ note, enabled, compactSpacing = false, onCompactSpacingC
     setFollow(true);
     player.current?.playFrom(index);
   }
-  const active = position ? sentenceAt(parts[position.part] || "", position.fraction) : undefined;
+  const active = position ? position.range && position.range.end <= (parts[position.part]?.length ?? 0) ? position.range : sentenceAt(parts[position.part] || "", position.fraction) : undefined;
   const activePart = position?.part, activeStart = active?.start;
   useEffect(() => {
     if (!enabled) return;
@@ -145,13 +145,13 @@ function StudySession({ note, enabled, compactSpacing = false, onCompactSpacingC
         <button onClick={() => {setFollow(false); setReading(true); setJumpToReviews(true);}} className="rounded px-2 py-1.5 font-medium text-amber-800 hover:bg-amber-50">Revisões ({marks.length})</button>
         {reading && <>
           <button title="Marcar o texto selecionado em um único trecho" onMouseDown={e => e.preventDefault()} disabled={!version || !selection || saving} onClick={() => mark(selection)} className="rounded bg-yellow-200 px-2.5 py-1.5 font-medium text-yellow-950 disabled:opacity-40">Marcar seleção</button>
-          <button title="Marcar a frase estimada pelo tempo do áudio" disabled={!version || !currentTarget || saving} onClick={() => mark(currentTarget)} className="rounded bg-yellow-100 px-2.5 py-1.5 font-medium text-yellow-950 disabled:opacity-40">Marcar frase</button>
+          <button title="Marcar a frase atual (sincronizada quando houver tempos reais)" disabled={!version || !currentTarget || saving} onClick={() => mark(currentTarget)} className="rounded bg-yellow-100 px-2.5 py-1.5 font-medium text-yellow-950 disabled:opacity-40">Marcar frase</button>
           {onNoteEdited && <button onMouseDown={e => e.preventDefault()} disabled={!selection || !version || audioBusy || saving || !!edit} onClick={() => selection && beginEdit(selection)} className="rounded border border-blue-200 px-2.5 py-1.5 font-medium text-blue-700 disabled:opacity-40">Editar seleção</button>}
           <label className="flex items-center gap-1.5 whitespace-nowrap"><input type="checkbox" checked={follow} onChange={e => {setFollow(e.target.checked); if(e.target.checked) {setSelection(null); window.getSelection()?.removeAllRanges();}}} /> Seguir leitura</label>
           {selection && <button onClick={() => {setSelection(null); window.getSelection()?.removeAllRanges();}} className="text-blue-700">Limpar seleção</button>}
         </>}
         {onCompactSpacingChange && <label className="flex items-center gap-1.5 whitespace-nowrap" title="Reduz o espaçamento visual sem modificar a anotação"><input type="checkbox" checked={compactSpacing} onChange={e => onCompactSpacingChange(e.target.checked)} /> Espaçamento compacto</label>}
-        {reading && <span className="ml-auto flex items-center gap-2 text-[11px] text-slate-500" title="Azul: frase estimada pelo tempo do áudio. Amarelo: revisão salva."><span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-blue-300"/>Leitura estimada</span><span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-yellow-300"/>Revisão</span></span>}
+        {reading && <span className="ml-auto flex items-center gap-2 text-[11px] text-slate-500" title="Azul: frase atual; áudios sem mapa de tempo usam estimativa. Amarelo: revisão salva."><span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-blue-300"/>{position?.range ? "Leitura sincronizada" : "Leitura estimada"}</span><span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-yellow-300"/>Revisão</span></span>}
       </div>
       {reading && selection && <p className="mt-1 truncate text-slate-600" title={selection.quote}>Selecionado: {selection.quote}</p>}
     </div>
@@ -169,7 +169,7 @@ function StudySession({ note, enabled, compactSpacing = false, onCompactSpacingC
         {parts.map((text,index) => <div key={index} className={"mx-auto w-full max-w-7xl rounded-lg border px-3 py-2 sm:px-5 sm:py-3 " + (activePart === index ? "border-blue-400 bg-blue-50/40" : "border-slate-200")}>
           <div className="flex flex-wrap items-center justify-between gap-1 mb-1 select-none">
             <span className="text-xs font-semibold text-slate-500">Trecho {index+1} de {parts.length}{activePart === index ? " · Trecho atual" : ""}</span>
-            <div className="flex gap-1 items-center">{onNoteEdited && <button disabled={audioBusy || saving || !!edit || !version} onClick={() => beginEdit({partIndex:index,start:0,end:text.length,quote:text})} className="rounded px-2 py-1 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-40">Editar trecho</button>}<button disabled={audioBusy || !!edit} onClick={() => playFrom(index)} aria-label={"Ouvir do trecho " + (index+1)} className="text-sm font-semibold text-blue-700 rounded-lg px-2 py-1 hover:bg-blue-100 disabled:opacity-40">▶ Ouvir daqui</button></div>
+            <div className="flex gap-1 items-center">{onNoteEdited && <button disabled={audioBusy || saving || !!edit || !version} onClick={() => beginEdit({partIndex:index,start:0,end:text.length,quote:text})} className="rounded px-2 py-1 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-40">Editar trecho</button>}<button disabled={audioBusy || !!edit} onClick={() => playFrom(index)} aria-label={"Ouvir do trecho " + (index+1)} className="text-sm font-semibold text-blue-700 rounded-lg px-2 py-1 hover:bg-blue-100 disabled:opacity-40">▶ Ouvir daqui</button><button disabled={audioBusy || !!edit} onClick={() => player.current?.recreate(index)} className="rounded px-2 py-1 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-40">Recriar áudio</button></div>
           </div>
           <div data-part={index} className="whitespace-pre-wrap break-words" style={{ lineHeight: compactSpacing ? 1.35 : 1.55 }}>{paintRanges(text, currentMarks.filter(m => m.partIndex === index), activePart === index ? active : undefined).map(piece => <span key={piece.start} data-active-sentence={piece.active ? "true" : undefined}
             className={(piece.marked ? "bg-yellow-200 text-slate-900 " : piece.active ? "bg-blue-200 text-slate-900 " : "") + (piece.active ? "underline decoration-blue-500 decoration-2 underline-offset-4" : "")}>{piece.text}</span>)}</div>

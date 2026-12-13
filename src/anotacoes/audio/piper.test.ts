@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { piperEndpoint, piperTimeout, synthesizePiper } from "./piper";
+import { readTiming, rangeAtTime } from "./timing";
 import { isVoiceForModel, PIPER_MODEL } from "./options";
 
 test("Piper configuration and voice", () => {
@@ -13,7 +14,7 @@ test("Piper configuration and voice", () => {
   assert.ok(!isVoiceForModel(PIPER_MODEL,"Kore"));
 });
 test("Piper sends text over IPv4, validates response and refuses concurrent generation",async()=>{
-  const wav=Buffer.alloc(48);wav.write("RIFF");wav.write("WAVE",8);
+  const wav=Buffer.alloc(48);wav.write("RIFF");wav.writeUInt32LE(40,4);wav.write("WAVEfmt ",8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(22050,24);wav.writeUInt32LE(44100,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write("data",36);wav.writeUInt32LE(4,40);
   let received="";
   const server=createServer((req,res)=>{
     req.setEncoding("utf8");req.on("data",chunk=>received+=chunk);req.on("end",()=>{res.writeHead(200,{"Content-Type":"audio/wav"});res.end(wav);});
@@ -25,7 +26,8 @@ test("Piper sends text over IPv4, validates response and refuses concurrent gene
   try {
     const first=synthesizePiper("Olá, Aurora.");
     await assert.rejects(synthesizePiper("Outro trecho"),{kind:"GENERATION_IN_PROGRESS"});
-    assert.deepEqual(await first,wav);
+    const result=await first;
+    assert.deepEqual(rangeAtTime(readTiming(result),0),{start:0,end:12});
     assert.deepEqual(JSON.parse(received),{text:"Olá, Aurora."});
   } finally {
     for(const [i,key] of ["PIPER_TTS_ENABLED","PIPER_TTS_URL"].entries()) {if(old[i]===undefined)delete process.env[key];else process.env[key]=old[i];}

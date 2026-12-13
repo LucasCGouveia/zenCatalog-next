@@ -64,15 +64,16 @@ export async function POST(request: Request) {
         "X-Request-Id": requestId, "X-Audio-Cache": cache,
       } });
     }
-    const cached = await readCachedAudio(address);
+    const regenerate = body.regenerate === true && body.cacheOnly !== true;
+    const cached = regenerate ? null : await readCachedAudio(address);
     if (cached) {
       log("info", "cache_hit", { bytes: cached.byteLength });
       return respond(cached, "HIT");
     }
     if (body.cacheOnly === true) return fail(404, "CACHE_MISS", "Este trecho ainda não tem áudio salvo.");
     const candidate = { ...address, leaseToken: requestId };
-    if (!await claimAudio(candidate)) {
-      const ready = await readCachedAudio(address);
+    if (!await claimAudio(candidate, regenerate)) {
+      const ready = regenerate ? null : await readCachedAudio(address);
       if (ready) {
         log("info", "cache_hit", { bytes: ready.byteLength });
         return respond(ready, "HIT");
