@@ -14,9 +14,9 @@ export async function readCachedAudio(address: Address): Promise<Uint8Array | nu
   await prisma.noteAudioCache.updateMany({ where: address, data: { lastAccessedAt: new Date() } }).catch(() => {});
   return row.audio;
 }
-export async function claimAudio(lease: Lease, replace = false): Promise<boolean> {
+export async function claimAudio(lease: Lease, replace = false, leaseMs = 180000): Promise<boolean> {
   const now = new Date();
-  const leaseUntil = new Date(now.getTime() + 180000);
+  const leaseUntil = new Date(now.getTime() + leaseMs);
   const { noteId, cacheKey, leaseToken } = lease;
   const created = await prisma.noteAudioCache.createMany({ data: [{ noteId, cacheKey, leaseToken, leaseUntil }], skipDuplicates: true });
   if (created.count) return true;

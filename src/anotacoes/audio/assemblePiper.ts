@@ -1,8 +1,9 @@
 import { wavChunks, narrationUnits, type TimedRange } from "./timing";
 
-export async function assemblePiper(text:string, generate:(text:string)=>Promise<Buffer>):Promise<Buffer> {
+export async function assemblePiper(text:string, generate:(text:string)=>Promise<Buffer>, onProgress?:(completed:number,total:number)=>void):Promise<Buffer> {
   const ranges=narrationUnits(text);
   if(!ranges.length) throw new Error("Empty text");
+  onProgress?.(0,ranges.length);
   let format:Buffer|undefined, rate=0, total=0;
   const samples:Buffer[]=[];
   const timing:TimedRange[]=[];
@@ -19,6 +20,7 @@ export async function assemblePiper(text:string, generate:(text:string)=>Promise
     if(total>24*1024*1024) throw new Error("Audio too large");
     samples.push(Buffer.from(pcm.data));
     timing.push({...range,untilMs:total*1000/rate});
+    onProgress?.(timing.length,ranges.length);
   }
   function chunk(id:string,data:Buffer) {
     const header=Buffer.alloc(8);header.write(id);header.writeUInt32LE(data.length,4);

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import type { Playback } from "../audio/review";
 import type { NarrationMode } from "../audio/narration";
 import { readTiming, rangeAtTime, type TimedRange } from "../audio/timing";
+import { AUDIO_BROWSER_TIMEOUT_MS } from "../audio/budgets";
 import { WAVENET_MODEL } from "../audio/options";
 
 export type NoteAudioHandle = { playFrom: (index: number) => void; pause: () => void; recreate: (index: number) => void };
@@ -90,7 +91,7 @@ const NoteAudioPlayer = forwardRef<NoteAudioHandle, Props>(function NoteAudioPla
       const response = await fetch("/api/anotacoes/audio", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ noteId, part: index, mode, revision: revision.current || undefined, cacheOnly, regenerate }),
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(125000)]),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(AUDIO_BROWSER_TIMEOUT_MS)]),
       });
       if (!response.ok) {
         const error = await response.json().catch(() => null);
