@@ -174,8 +174,14 @@ model Folder {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   notes     Note[]
+  parentId  String?
+  parent    Folder?  @relation("FolderHierarchy", fields: [parentId, userId], references: [id, userId], onDelete: NoAction, onUpdate: NoAction)
+  children  Folder[] @relation("FolderHierarchy")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@unique([id, userId])
+  @@index([userId, parentId])
 }
 
 model Note {

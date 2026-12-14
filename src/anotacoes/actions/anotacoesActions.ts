@@ -8,6 +8,7 @@ import { Prisma } from "@prisma/client";
 import { narrationText } from "../audio/narration";
 import { effectivePlan, findChange, preservePlan } from "../audio/stableParts";
 import { remapStoredReviews } from "../audio/planPersistence";
+import { assertFolderDestination } from "../utils/folderHierarchy";
 
 async function getUserId() {
   const session = await getServerSession(authOptions);
@@ -46,21 +47,42 @@ export async function getFolders() {
     orderBy: { createdAt: "desc" },
   });
 }
-export async function createFolder(name: string) {
+// Serialize hierarchy mutations per owner to prevent concurrent cyclic moves.
+async function lockFolders(tx: Prisma.TransactionClient, userId: string) {
+  await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${"note-folders:" + userId})::bigint)`;
+}
+export async function createFolder(name: string, parentId: string | null = null) {
   const userId = await getUserId();
-
-  await prisma.folder.create({
-    data: {
-      name: name.trim() || "Nova pasta",
-      userId,
-    },
+  const clean = name.trim();
+  if (!clean || clean.length > 120) throw new Error("Informe um nome de pasta de até 120 caracteres.");
+  const folder = await prisma.$transaction(async tx => {
+    await lockFolders(tx,userId);
+    const folders = await tx.folder.findMany({where:{userId},select:{id:true,parentId:true}});
+    assertFolderDestination(folders,null,parentId);
+    return tx.folder.create({data:{name:clean,userId,parentId}});
   });
-
+  revalidatePath("/anotacoes");
+  return folder;
+}
+export async function moveFolder(id:string,parentId:string|null) {
+  const userId=await getUserId();
+  await prisma.$transaction(async tx => {
+    await lockFolders(tx,userId);
+    const folders=await tx.folder.findMany({where:{userId},select:{id:true,parentId:true}});
+    assertFolderDestination(folders,id,parentId);
+    const changed=await tx.folder.updateMany({where:{id,userId},data:{parentId}});
+    if(!changed.count)throw new Error("Pasta inválida.");
+  });
   revalidatePath("/anotacoes");
 }
 export async function deleteFolder(id: string) {
   const userId = await getUserId();
-  await prisma.folder.deleteMany({ where: { id, userId } });
+  await prisma.$transaction(async tx => {
+    await lockFolders(tx,userId);
+    if(await tx.folder.count({where:{userId,parentId:id}}))throw new Error("Mova ou remova as subpastas antes de excluir esta pasta.");
+    const deleted=await tx.folder.deleteMany({where:{id,userId}});
+    if(!deleted.count)throw new Error("Pasta inválida.");
+  });
   revalidatePath("/anotacoes");
 }
 

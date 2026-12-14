@@ -37,6 +37,7 @@ import { useSearchParams } from "next/navigation";
 import NoteStudyView from "@/src/anotacoes/components/NoteStudyView";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { folderPath, visibleFolders, assertFolderDestination } from "@/src/anotacoes/utils/folderHierarchy";
 import { splitMarkdownConversion } from "@/src/anotacoes/utils/splitMarkdownConversion";
 import { normalizeMarkdownParagraphs } from "@/src/anotacoes/utils/normalizeMarkdownParagraphs";
 import { toast } from "sonner";
@@ -44,6 +45,7 @@ import {
   createFolder,
   createNote,
   deleteFolder,
+  moveFolder,
   deleteNote,
   getFolders,
   updateNotesOrder,
@@ -51,7 +53,7 @@ import {
 } from "@/src/anotacoes/actions/anotacoesActions";
 
 type NoteType = { id: string; title: string; content: string; folderId: string; position: number; narrationPlan?: unknown };
-type FolderType = { id: string; name: string; notes: NoteType[] };
+type FolderType = { id: string; name: string; parentId: string | null; notes: NoteType[] };
 
 function NoteButton({
   note,
@@ -111,11 +113,17 @@ function FolderHeader({
   isOpen,
   onToggle,
   onDelete,
+  onAddChild,
+  onMove,
+  selected,
 }: {
   folder: FolderType;
   isOpen: boolean;
+  selected: boolean;
   onToggle: () => void;
   onDelete: () => void;
+  onAddChild: () => void;
+  onMove: () => void;
 }) {
   const { isOver, setNodeRef } = useDroppable({ id: `folder:${folder.id}` });
 
@@ -125,7 +133,7 @@ function FolderHeader({
       className={`flex min-h-12 cursor-pointer items-center justify-between p-3 transition-colors ${
         isOver
           ? "bg-blue-100 text-blue-800 ring-2 ring-inset ring-blue-300"
-          : isOpen
+          : selected
             ? "bg-blue-50 text-blue-700"
             : "text-slate-700 hover:bg-slate-50"
       }`}
@@ -136,6 +144,9 @@ function FolderHeader({
         <Folder size={18} className="shrink-0" />
         <span className="truncate">{folder.name}</span>
       </div>
+      <div className="flex shrink-0 items-center">
+      <button title="Nova subpasta" aria-label={`Criar subpasta em ${folder.name}`} onClick={event=>{event.stopPropagation();onAddChild();}} className="flex h-8 w-8 items-center justify-center rounded text-slate-500 hover:bg-blue-100 hover:text-blue-700"><Plus size={15}/></button>
+      <button title="Mover pasta" aria-label={`Mover pasta ${folder.name}`} onClick={event=>{event.stopPropagation();onMove();}} className="flex h-8 w-8 items-center justify-center rounded text-slate-500 hover:bg-blue-100 hover:text-blue-700"><Folder size={15}/></button>
       <button
         onClick={(event) => {
           event.stopPropagation();
@@ -146,6 +157,7 @@ function FolderHeader({
       >
         <Trash2 size={15} />
       </button>
+      </div>
     </div>
   );
 }
@@ -161,7 +173,7 @@ function FolderDropArea({
   onSelectNote: (note: NoteType) => void;
   onNewNote: () => void;
 }) {
-  const { isOver, setNodeRef } = useDroppable({ id: `folder:${folder.id}` });
+  const { isOver, setNodeRef } = useDroppable({ id: `folder-body:${folder.id}` });
 
   return (
     <div
@@ -204,6 +216,11 @@ export default function AnotacoesPage() {
   const [loading, setLoading] = useState(true);
   const [newFolderName, setNewFolderName] = useState("");
   const [isCreatingFolder, setIsCreatingFolder] = useState(false);
+  const [parentForNewFolder,setParentForNewFolder] = useState<string|null>(null);
+  const [expandedFolders,setExpandedFolders] = useState<Set<string>>(new Set());
+  const [folderBusy,setFolderBusy] = useState(false);
+  const [moveTarget,setMoveTarget] = useState<string|null>(null);
+  const [moveParent,setMoveParent] = useState("");
   const [isPreview, setIsPreview] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isPresenting, setIsPresenting] = useState(false);
@@ -296,6 +313,7 @@ export default function AnotacoesPage() {
         const note = folder.notes.find((item) => item.id === linkedNoteId);
         if (note) {
           setSelectedFolder(folder.id);
+          setExpandedFolders(old=>new Set([...old,...folderPath(data,folder.id)]));
           setSelectedNote(note);
           setEditorTitle(note.title);
           setEditorContent(note.content);
@@ -309,37 +327,67 @@ export default function AnotacoesPage() {
     setLoading(false);
   }, [linkedNoteId]);
 
+  function openCreateFolder(parentId:string|null) {
+    setParentForNewFolder(parentId);setNewFolderName("");setIsCreatingFolder(true);
+    if(parentId)setExpandedFolders(old=>new Set([...old,...folderPath(folders,parentId)]));
+  }
+
   async function handleCreateFolder(event: React.FormEvent) {
     event.preventDefault();
-    if (!newFolderName.trim()) return;
+    if (!newFolderName.trim() || folderBusy) return;
+    setFolderBusy(true);
+    try {
+      const created=await createFolder(newFolderName,parentForNewFolder);
+      const data=await getFolders() as FolderType[];
+      setFolders(data);
+      setExpandedFolders(old=>new Set([...old,...folderPath(data,created.id)]));
+      setSelectedFolder(created.id);
+      setNewFolderName("");setIsCreatingFolder(false);
+      toast.success(parentForNewFolder?"Subpasta criada!":"Pasta criada!");
+    } catch(error) {toast.error(error instanceof Error?error.message:"Não foi possível criar a pasta.");}
+    finally {setFolderBusy(false);}
+  }
 
-    await createFolder(newFolderName);
-    setNewFolderName("");
-    setIsCreatingFolder(false);
-    toast.success("Pasta criada!");
-    await loadData();
+  async function handleMoveFolder(event:React.FormEvent) {
+    event.preventDefault();
+    if(!moveTarget || folderBusy)return;
+    setFolderBusy(true);
+    try {
+      await moveFolder(moveTarget,moveParent||null);
+      const data=await getFolders() as FolderType[];
+      setFolders(data);
+      setExpandedFolders(old=>new Set([...old,...folderPath(data,moveTarget)]));
+      setMoveTarget(null);
+      toast.success("Pasta movida.");
+    }catch(error){toast.error(error instanceof Error?error.message:"Não foi possível mover a pasta.");}
+    finally{setFolderBusy(false);}
   }
 
   async function handleDeleteFolder(id: string) {
-    if (!confirm("Tem certeza? Todas as notas dentro serão apagadas.")) return;
-
-    await deleteFolder(id);
-    if (selectedFolder === id) {
-      setSelectedFolder(null);
-      setSelectedNote(null);
-    }
-    toast.success("Pasta removida.");
-    await loadData();
+    if(folderBusy)return;
+    if(folders.some(f=>f.parentId===id)){toast.error("Mova ou remova as subpastas antes de excluir esta pasta.");return;}
+    if (!confirm("Excluir esta pasta? Todas as notas dentro serão apagadas.")) return;
+    setFolderBusy(true);
+    try {
+      await deleteFolder(id);
+      if (selectedFolder === id) setSelectedFolder(null);
+      if (selectedNote?.folderId === id) {setSelectedNote(null);setEditorTitle("");setEditorContent("");}
+      setExpandedFolders(old=>{const next=new Set(old);next.delete(id);return next;});
+      setFolders(await getFolders() as FolderType[]);
+      toast.success("Pasta removida.");
+    }catch(error){toast.error(error instanceof Error?error.message:"Não foi possível excluir a pasta.");}
+    finally{setFolderBusy(false);}
   }
 
-  function handleNewNote() {
-    if (!selectedFolder) {
+  function handleNewNote(folderId: string) {
+    if (!folderId) {
       toast.error("Selecione uma pasta primeiro.");
       return;
     }
 
     setBeforeMarkdown(null);
-    setSelectedNote({ id: "new", title: "", content: "", folderId: selectedFolder, position: 0 });
+    setSelectedFolder(folderId);
+    setSelectedNote({ id: "new", title: "", content: "", folderId, position: 0 });
     setEditorTitle("");
     setEditorContent("");
     setIsPreview(false);
@@ -348,7 +396,7 @@ export default function AnotacoesPage() {
 
   async function handleSaveNote() {
     if (formatting || !selectedNote) return;
-    if (!selectedFolder || !editorTitle.trim()) {
+    if (!selectedNote.folderId || !editorTitle.trim()) {
       toast.error("Título é obrigatório.");
       return;
     }
@@ -369,7 +417,7 @@ export default function AnotacoesPage() {
 
       const updatedFolders = (await getFolders()) as FolderType[];
       setFolders(updatedFolders);
-      const currentFolder = updatedFolders.find((folder) => folder.id === selectedFolder);
+      const currentFolder = updatedFolders.find((folder) => folder.id === folderId);
       const noteToSelect = currentFolder?.notes.find((note) => note.id === savedId);
 
       if (noteToSelect) {
@@ -416,6 +464,7 @@ export default function AnotacoesPage() {
       const updatedFolders = (await getFolders()) as FolderType[];
       setFolders(updatedFolders);
       setSelectedFolder(importedNote.folderId);
+      setExpandedFolders(old=>new Set([...old,...folderPath(updatedFolders,importedNote.folderId)]));
       setSelectedNote(importedNote);
       setEditorTitle(importedNote.title);
       setEditorContent(importedNote.content);
@@ -431,6 +480,7 @@ export default function AnotacoesPage() {
   }
 
   function selectNote(note: NoteType) {
+    setSelectedFolder(note.folderId);
     setBeforeMarkdown(null);
     setSelectedNote(note);
     setEditorTitle(note.title);
@@ -464,8 +514,8 @@ export default function AnotacoesPage() {
     let targetFolderId = "";
     let targetIndex = -1;
 
-    if (overId.startsWith("folder:")) {
-      targetFolderId = overId.replace("folder:", "");
+    if (overId.startsWith("folder:") || overId.startsWith("folder-body:")) {
+      targetFolderId = overId.slice(overId.indexOf(":")+1);
     } else if (overId.startsWith("over-note:")) {
       const overNoteId = overId.replace("over-note:", "");
       const targetFolder = folders.find((folder) =>
@@ -508,6 +558,7 @@ export default function AnotacoesPage() {
 
     setFolders(normalizedFolders);
     setSelectedFolder(targetFolderId);
+    setExpandedFolders(old=>new Set([...old,...folderPath(normalizedFolders,targetFolderId)]));
     if (selectedNote?.id === noteId) {
       setSelectedNote(
         normalizedFolders
@@ -518,6 +569,8 @@ export default function AnotacoesPage() {
 
     void persistFoldersOrder(normalizedFolders).catch((error) => {
       setFolders(previousFolders);
+      setSelectedNote(current=>current?.id===noteId?{...current,folderId:sourceFolder.id}:current);
+      setSelectedFolder(sourceFolder.id);
       toast.error(error instanceof Error ? error.message : "Não foi possível mover a nota");
     });
   }
@@ -532,7 +585,7 @@ export default function AnotacoesPage() {
 
     try {
       const { exportNoteToPdf } = await import("@/src/anotacoes/utils/exportNoteToPdf");
-      const folderName = folders.find((folder) => folder.id === selectedFolder)?.name;
+      const folderName = folders.find((folder) => folder.id === selectedNote?.folderId)?.name;
 
       await exportNoteToPdf({
         title: editorTitle,
@@ -613,7 +666,7 @@ export default function AnotacoesPage() {
               {isImporting ? <Loader2 size={18} className="animate-spin" /> : <Upload size={18} />}
             </button>
             <button
-              onClick={() => setIsCreatingFolder((value) => !value)}
+              onClick={() => openCreateFolder(null)}
               className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-600 hover:bg-slate-200"
               title="Nova pasta"
               aria-label="Criar pasta"
@@ -632,15 +685,28 @@ export default function AnotacoesPage() {
 
         {isCreatingFolder && (
           <form onSubmit={handleCreateFolder} className="min-w-[250px] border-b border-blue-100 bg-blue-50 p-3">
+            <p className="mb-2 text-xs font-medium text-blue-800">{parentForNewFolder ? "Nova subpasta em " + folders.find(f=>f.id===parentForNewFolder)?.name : "Nova pasta na raiz"}</p>
             <input
               autoFocus
+              disabled={folderBusy}
+              maxLength={120}
               className="w-full rounded-xl border border-blue-200 px-3 py-3 text-base text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-500"
               placeholder="Nome da pasta"
               value={newFolderName}
               onChange={(event) => setNewFolderName(event.target.value)}
             />
+            <div className="mt-2 flex justify-end gap-2"><button type="button" disabled={folderBusy} onClick={()=>setIsCreatingFolder(false)} className="px-2 py-1 text-xs">Cancelar</button><button disabled={folderBusy||!newFolderName.trim()} className="rounded bg-blue-600 px-3 py-1.5 text-xs text-white disabled:opacity-50">Criar</button></div>
           </form>
         )}
+        {moveTarget && <form onSubmit={handleMoveFolder} className="min-w-[250px] border-b border-blue-100 bg-blue-50 p-3">
+          <label className="text-xs font-semibold">Mover {folders.find(f=>f.id===moveTarget)?.name} para
+            <select value={moveParent} disabled={folderBusy} onChange={e=>setMoveParent(e.target.value)} className="mt-2 w-full rounded border bg-white p-2">
+              <option value="">Raiz (Minhas pastas)</option>
+              {folders.filter(f=>{try{assertFolderDestination(folders,moveTarget,f.id);return true;}catch{return false;}}).map(f=><option key={f.id} value={f.id}>{folderPath(folders,f.id).map(id=>folders.find(item=>item.id===id)?.name).join(" / ")}</option>)}
+            </select>
+          </label>
+          <div className="mt-2 flex justify-end gap-2"><button type="button" disabled={folderBusy} onClick={()=>setMoveTarget(null)} className="px-2 py-1 text-xs">Cancelar</button><button disabled={folderBusy} className="rounded bg-blue-600 px-3 py-1.5 text-xs text-white disabled:opacity-50">Mover</button></div>
+        </form>}
 
         <div className="min-w-[250px] flex-1 space-y-1 overflow-y-auto overscroll-contain p-2">
           {loading && <p className="p-4 text-center text-sm text-slate-400">Carregando...</p>}
@@ -650,7 +716,7 @@ export default function AnotacoesPage() {
               <Folder className="mx-auto mb-3 text-slate-300" size={36} />
               <p className="text-sm text-slate-500">Crie uma pasta para organizar suas aulas.</p>
               <button
-                onClick={() => setIsCreatingFolder(true)}
+                onClick={() => openCreateFolder(null)}
                 className="mt-4 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white"
               >
                 Criar primeira pasta
@@ -670,21 +736,24 @@ export default function AnotacoesPage() {
             onDragCancel={() => setDraggedNote(null)}
             onDragEnd={handleDragEnd}
           >
-            {folders.map((folder) => (
-              <div key={folder.id} className="overflow-hidden rounded-xl">
+            {visibleFolders(folders,expandedFolders).map(({folder,depth}) => (
+              <div key={folder.id} className="overflow-hidden rounded-xl" style={{marginLeft:Math.min(depth*12,84)}}>
                 <FolderHeader
                   folder={folder}
-                  isOpen={selectedFolder === folder.id}
-                  onToggle={() => setSelectedFolder(selectedFolder === folder.id ? null : folder.id)}
+                  selected={selectedFolder===folder.id}
+                  isOpen={expandedFolders.has(folder.id)}
+                  onToggle={() => {setSelectedFolder(folder.id);setExpandedFolders(old=>{const next=new Set(old);if(next.has(folder.id))next.delete(folder.id);else next.add(folder.id);return next;});}}
                   onDelete={() => handleDeleteFolder(folder.id)}
+                  onAddChild={()=>{setMoveTarget(null);openCreateFolder(folder.id);}}
+                  onMove={()=>{setIsCreatingFolder(false);setMoveTarget(folder.id);setMoveParent(folder.parentId??"");}}
                 />
 
-                {selectedFolder === folder.id && (
+                {expandedFolders.has(folder.id) && (
                   <FolderDropArea
                     folder={folder}
                     selectedNoteId={selectedNote?.id}
                     onSelectNote={selectNote}
-                    onNewNote={handleNewNote}
+                    onNewNote={()=>handleNewNote(folder.id)}
                   />
                 )}
               </div>

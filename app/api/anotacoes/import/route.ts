@@ -119,7 +119,7 @@ async function getTargetFolder(userId: string, folderId: string) {
   }
 
   const existing = await prisma.folder.findFirst({
-    where: { userId },
+    where: { userId, parentId: null },
     orderBy: { createdAt: "desc" },
     select: { id: true },
   });
